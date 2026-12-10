@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Series • Letterboxd Companion</title>
+    <link rel="icon" type="image/png" href="icons/icon32.png">
+    <link rel="stylesheet" href="episodes.css">
+    <link rel="stylesheet" href="series.css">
+</head>
+<body>
+    <header class="sp-bar">
+        <div class="sp-wrap sp-bar-inner">
+            <a class="sp-brand" href="https://letterboxd.com/" title="Letterboxd">
+                <img src="icons/icon32.png" alt="" width="22" height="22">
+                <span>Letterboxd Companion</span>
+            </a>
+            <form class="sp-search" id="search" role="search">
+                <input type="search" id="search-input" placeholder="Search Letterboxd" aria-label="Search Letterboxd" autocomplete="off">
+            </form>
+        </div>
+    </header>
+
+    <main class="sp-wrap" id="page">
+        <p class="sp-status" id="status">Loading the series…</p>
+    </main>
+
+    <footer class="sp-wrap sp-footer">
+        <p id="credit">Series, episodes and ratings: IMDb public data, kept on this browser. Information courtesy of IMDb (https://www.imdb.com). Used with permission.</p>
+        <p>A page of the Letterboxd Companion extension, which is not affiliated with Letterboxd or IMDb.</p>
+    </footer>
+
+    <script src="episodes.js"></script>
+    <script src="series.js"></script>
+</body>
+</html>

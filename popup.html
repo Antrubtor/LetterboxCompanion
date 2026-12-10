@@ -23,7 +23,7 @@
             <span class="status-pill active">Active</span>
         </header>
 
-        <main class="popup-content">
+        <main class="popup-content" id="main-view">
             <a id="update-banner" class="update-banner" href="https://github.com/Antrubtor/LetterboxCompanion/releases/latest" target="_blank" rel="noopener" hidden>
                 <strong id="update-banner-title">New version available</strong>
                 <span>Get it →</span>
@@ -68,60 +68,93 @@
 
             <div class="settings-group">
                 <div class="settings-title">Features</div>
-                <div class="setting-item">
-                    <span class="setting-label" title="Watchlists &amp; lists">Random picker</span>
-                    <label class="switch">
-                        <input type="checkbox" class="feature-toggle" data-feature="picker" checked>
-                        <span class="slider"></span>
-                    </label>
-                </div>
-                <div class="setting-item">
-                    <span class="setting-label" title="Diary &amp; watched films, watch time">Statistics</span>
-                    <label class="switch">
-                        <input type="checkbox" class="feature-toggle" data-feature="stats" checked>
-                        <span class="slider"></span>
-                    </label>
-                </div>
-                <div class="setting-item">
-                    <span class="setting-label" title="Following / Followers pages">Follow check</span>
-                    <label class="switch">
-                        <input type="checkbox" class="feature-toggle" data-feature="follow" checked>
-                        <span class="slider"></span>
-                    </label>
-                </div>
-                <div class="setting-item">
-                    <span class="setting-label" title="Other members' profiles">Taste compatibility</span>
-                    <label class="switch">
-                        <input type="checkbox" class="feature-toggle" data-feature="compat" checked>
-                        <span class="slider"></span>
-                    </label>
-                </div>
-                <div class="setting-item">
-                    <span class="setting-label" title="Your own profile">Recommendations</span>
-                    <label class="switch">
-                        <input type="checkbox" class="feature-toggle" data-feature="recs" checked>
-                        <span class="slider"></span>
-                    </label>
-                </div>
-                <div class="setting-item">
-                    <span class="setting-label" title="New releases on GitHub">Update notifications</span>
-                    <label class="switch">
-                        <input type="checkbox" class="feature-toggle" data-feature="updates" checked>
-                        <span class="slider"></span>
-                    </label>
-                </div>
-                <div class="setting-item">
-                    <span class="setting-label" title="Picker reel">Sound effects</span>
-                    <label class="switch">
-                        <input type="checkbox" id="toggle-sound" checked>
-                        <span class="slider"></span>
-                    </label>
+                <div class="setting-grid">
+                    <div class="setting-item">
+                        <span class="setting-label" title="Watchlists &amp; lists">Random picker</span>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="picker" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label" title="Diary &amp; watched films, watch time">Statistics</span>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="stats" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label" title="Following / Followers pages">Follow check</span>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="follow" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label" title="Taste compatibility on other members' profiles">Compatibility</span>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="compat" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label" title="Recommendations on your own profile">Recommended</span>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="recs" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label" title="Film pages: IMDb rating, episodes and progress of series. IMDb's public files are kept on this computer; switching this off deletes them">IMDb &amp; episodes</span>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="imdb" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label" title="Film pages: open the trailer on YouTube, or search it when Letterboxd has none">YouTube trailer</span>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="trailer" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label" title="A notice when a new release is out on GitHub">Update alerts</span>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="updates" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label" title="Picker reel">Sound effects</span>
+                        <label class="switch">
+                            <input type="checkbox" id="toggle-sound" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
                 </div>
             </div>
         </main>
 
+        <main class="popup-content data-view" id="data-view" hidden>
+            <div class="data-bar">
+                <button type="button" class="data-back" id="data-back">‹ Back</button>
+                <span class="data-bar-title">Local data</span>
+                <span class="data-bar-total" id="data-total"></span>
+            </div>
+            <p class="data-note">All of it stays on this computer. Deleting it here never touches your Letterboxd account, and your switches are kept.</p>
+            <button type="button" class="data-delete-all" id="data-delete-all">Delete all data</button>
+            <div class="data-list" id="data-list">
+                <p class="data-note">Measuring…</p>
+            </div>
+        </main>
+
         <footer class="popup-footer">
-            <span>Chrome • Safari • Firefox • Edge</span>
+            <button type="button" class="footer-link" id="open-data" title="See and delete what the extension keeps on this computer">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="8" cy="3.5" rx="5.5" ry="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+                <span>Local data</span>
+                <span class="footer-size" id="data-entry-size"></span>
+            </button>
             <span id="popup-version"></span>
         </footer>
     </div>

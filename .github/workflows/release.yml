@@ -39,7 +39,7 @@ jobs:
       - name: Package Extension
         run: |
           mkdir -p ext dist
-          cp -r manifest.json content.js content.css popup.html popup.css popup.js icons ext/
+          cp -r manifest.json background.js episodes.js episodes.css content.js content.css popup.html popup.css popup.js series.html series.css series.js icons ext/
           (cd ext && zip -r "../dist/letterboxd-companion-${{ steps.vars.outputs.TAG }}-chrome.zip" .)
 
       # Firefox only installs add-ons signed by Mozilla. "unlisted" = signed for self-distribution

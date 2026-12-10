@@ -1069,6 +1069,12 @@
     let runtimeStoreLoaded = false;
     let runtimePersistTimer = null;
 
+    watchStoredKey(RUNTIME_STORAGE_KEY, change => forgetDeletedEntries(change, slug => filmRuntimes.delete(slug)));
+    watchStoredKey(RUNTIME_MISSING_KEY, change => forgetDeletedEntries(change, slug => {
+        delete missingRuntimeChecks[slug];
+        if (filmRuntimes.get(slug) === 0) filmRuntimes.delete(slug);
+    }));
+
     function loadRuntimeStore() {
         if (runtimeStoreReady) return runtimeStoreReady;
         runtimeStoreReady = new Promise((resolve) => {
@@ -3979,6 +3985,7 @@
         let data = {};
         let loading = null;
         let timer = null;
+        watchStoredKey(key, change => forgetDeletedEntries(change, id => delete data[id]));
         return {
             load() {
                 if (!loading) {
@@ -4544,6 +4551,349 @@
     }
 
     /* ==========================================================================
+       Film pages: IMDb rating, trailer on YouTube, episodes of series
+       IMDb data comes from the background script, which keeps IMDb's public datasets locally.
+       A Letterboxd page can be a film, a whole series (Chernobyl, Jujutsu Kaisen) or one episode
+       (Black Mirror: San Junipero): series and episodes get an Episodes block with manual progress.
+       ========================================================================== */
+
+    const IMDB_CREDIT = LBCEpisodes.IMDB_CREDIT;
+    let trailerPending = false;
+
+    // The film page, or its log window (/film/<slug>/review/), which opens over it
+    function isFilmMainPage() {
+        return /^\/film\/[^\/]+(\/(review\/?)?)?$/.test(window.location.pathname) && !!document.querySelector('.text-footer');
+    }
+
+    // "/film/<slug>/" whichever of the two is open
+    function filmPagePath() {
+        const m = window.location.pathname.match(/^\/film\/([^\/]+)/);
+        return m ? `/film/${m[1]}/` : window.location.pathname;
+    }
+
+    const imdbTconst = (id) => 'tt' + String(id).padStart(7, '0');
+
+    // The "More at IMDb" link under the synopsis
+    function getPageImdbId() {
+        const link = document.querySelector('.text-footer a[data-track-action="IMDb"], .text-footer a[href*="imdb.com/title/"]');
+        const m = link && (link.getAttribute('href') || '').match(/\/title\/tt(\d+)/);
+        return m ? parseInt(m[1], 10) : null;
+    }
+
+    function getPageFilmTitle() {
+        const h1 = document.querySelector('.production-masthead h1, h1.headline-1');
+        const text = h1 ? h1.textContent.replace(/\s+/g, ' ').trim() : '';
+        return text || (document.querySelector('meta[property="og:title"]')?.getAttribute('content') || '').replace(/\s*\(\d{4}\)\s*$/, '');
+    }
+
+    function getPageFilmYear() {
+        const a = document.querySelector('.production-masthead a[href^="/films/year/"], a[href^="/films/year/"]');
+        return a ? a.textContent.trim() : '';
+    }
+
+    function makeEl(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = text;
+        return node;
+    }
+
+    function formatVoteCount(n) {
+        if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+        if (n >= 1e4) return `${Math.round(n / 1e3)}K`;
+        if (n >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
+        return String(n);
+    }
+
+    /**
+     * One line per rating service under Letterboxd's ratings (IMDb for now)
+     */
+    function injectImdbRating() {
+        if (document.getElementById('lbc-ratings')) return;
+        const id = getPageImdbId();
+        if (!id) return;
+
+        const box = makeEl('section', 'section lbc-ratings');
+        box.id = 'lbc-ratings';
+        const row = makeEl('a', 'lbc-rating-row');
+        row.href = `https://www.imdb.com/title/${imdbTconst(id)}/`;
+        row.target = '_blank';
+        row.rel = 'noopener';
+        const score = makeEl('span', 'lbc-rating-score');
+        score.append(makeEl('span', 'lbc-rating-value', '…'), makeEl('span', 'lbc-rating-scale', '/10'));
+        row.append(makeEl('span', 'lbc-rating-service', 'IMDb'), score, makeEl('span', 'lbc-rating-votes', ''));
+        box.appendChild(row);
+
+        const histogram = document.querySelector('aside.sidebar section.ratings-histogram-chart');
+        if (histogram) histogram.after(box);
+        else (document.querySelector('aside.sidebar') || document.querySelector('section.col-main'))?.appendChild(box);
+        loadImdbInfo(id, box);
+    }
+
+    async function loadImdbInfo(id, box) {
+        const valueEl = box.querySelector('.lbc-rating-value');
+        const scaleEl = box.querySelector('.lbc-rating-scale');
+        const votesEl = box.querySelector('.lbc-rating-votes');
+        box.classList.add('is-loading');
+        try {
+            let info = await LBCEpisodes.askWithProgress({ type: 'imdb:title', id }, (p) => {
+                votesEl.textContent = LBCEpisodes.describeProgress(p);
+            });
+            box.classList.remove('is-loading');
+            if (typeof info.rating === 'number') {
+                valueEl.textContent = info.rating.toFixed(1);
+                votesEl.textContent = `${formatVoteCount(info.votes)} vote${info.votes === 1 ? '' : 's'}`;
+            } else {
+                valueEl.textContent = '–';
+                scaleEl.textContent = '';
+                votesEl.textContent = 'no rating yet';
+            }
+            box.title = `IMDb public data from ${new Date(info.updatedAt).toLocaleDateString()}. ${IMDB_CREDIT}`;
+            if (info.kind === null) {
+                // First download: the ratings are in, the series are still being read
+                const note = makeEl('p', 'lbc-rating-note', 'Reading IMDb series…');
+                box.appendChild(note);
+                try {
+                    info = await LBCEpisodes.askWithProgress({ type: 'imdb:title', id, wait: true }, (p) => {
+                        note.textContent = LBCEpisodes.describeProgress(p) || 'Reading IMDb series…';
+                    });
+                } finally {
+                    note.remove();
+                }
+            }
+            if (box.isConnected && (info.kind === 'series' || info.kind === 'episode')) injectEpisodesPanel(info);
+        } catch (err) {
+            box.classList.remove('is-loading');
+            if (valueEl.textContent === '…') {
+                valueEl.textContent = '–';
+                scaleEl.textContent = '';
+                votesEl.textContent = 'IMDb data unavailable';
+            }
+            box.title = err.message;
+        }
+    }
+
+    function removeImdbExtras() {
+        document.getElementById('lbc-ratings')?.remove();
+        LBCEpisodes.unmount();
+    }
+
+    /**
+     * Trailer: Letterboxd's own link keeps its player; a YouTube button opens the video in a new tab.
+     * Without a trailer on Letterboxd, the button searches YouTube.
+     */
+    function waitForElement(selector, maxMs) {
+        return new Promise((resolve) => {
+            const t0 = Date.now();
+            const check = () => {
+                const found = document.querySelector(selector);
+                if (found || Date.now() - t0 > maxMs) resolve(found || null);
+                else setTimeout(check, 250);
+            };
+            check();
+        });
+    }
+
+    function createYouTubeButton(href, label, title) {
+        const a = makeEl('a', 'lbc-yt-btn');
+        a.id = 'lbc-trailer';
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.title = title;
+        a.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.6 8z" fill="currentColor"/></svg>';
+        a.append(label);
+        return a;
+    }
+
+    function injectTrailerButtons() {
+        if (trailerPending || document.getElementById('lbc-trailer')) return;
+        trailerPending = true;
+        // The "Where to watch" panel (with Letterboxd's trailer link) is loaded after the page
+        waitForElement('section.watch-panel', 8000).then((panel) => {
+            trailerPending = false;
+            if (document.getElementById('lbc-trailer') || enabledFeatures.trailer === false || !isFilmMainPage()) return;
+
+            const letterboxdLink = (panel || document).querySelector('.trailer-link a[href*="youtube"]');
+            const videoId = ((letterboxdLink && letterboxdLink.getAttribute('href')) || '').match(/\/embed\/([A-Za-z0-9_-]{6,})/);
+            if (videoId) {
+                letterboxdLink.closest('.trailer-link').appendChild(
+                    createYouTubeButton(`https://www.youtube.com/watch?v=${videoId[1]}`, 'YouTube', 'Open the trailer on YouTube in a new tab'));
+                return;
+            }
+
+            const query = [getPageFilmTitle(), getPageFilmYear(), 'trailer'].filter(Boolean).join(' ');
+            const wrap = makeEl('p', 'trailer-link lbc-trailer-search');
+            wrap.appendChild(createYouTubeButton(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, 'Trailer', 'Search the trailer on YouTube in a new tab'));
+            const header = panel && panel.querySelector('.header');
+            if (header) header.appendChild(wrap);
+            else (document.querySelector('#js-poster-col') || document.querySelector('section.col-main'))?.appendChild(wrap);
+        });
+    }
+
+    function removeTrailerButtons() {
+        document.querySelectorAll('.lbc-trailer-search, #lbc-trailer').forEach(node => node.remove());
+    }
+
+    /* --------------------------------------------------------------------------
+       Episodes block (series and episode pages): episodes.js, shared with the extension's series page
+       -------------------------------------------------------------------------- */
+
+    const isSignedIn = () => document.body.classList.contains('logged-in') || !!getLoggedInUsername();
+
+    function injectEpisodesPanel(info) {
+        const main = document.querySelector('section.col-main');
+        if (!main || document.getElementById('lbc-episodes')) return;
+        // An episode page is titled "Series: Episode": its name when IMDb only has a placeholder
+        const title = getPageFilmTitle();
+        const colon = title.indexOf(': ');
+        LBCEpisodes.mount({
+            container: main,
+            seriesId: info.kind === 'series' ? info.id : info.parent,
+            current: info.kind === 'episode' ? info.id : null,
+            currentName: info.kind === 'episode' ? (colon > 0 ? title.slice(colon + 2) : title) : '',
+            pagePath: filmPagePath(),
+            pageTitle: title,
+            lookups: true,
+            log: { isSignedIn, logCurrent: logThisEpisode }
+        });
+    }
+
+    // This page's log window: "Review or log…" opens it in place. Once logged, the button reads
+    // "Log again / add review…" and opens a menu: /review/ is its "Log again…"
+    function logThisEpisode() {
+        const logButton = [...document.querySelectorAll('.actions-panel button')]
+            .find(b => /^review or log/i.test(b.textContent.trim()) && !b.hasAttribute('aria-haspopup'));
+        if (logButton) logButton.click();
+        else window.location.href = `${filmPagePath()}review/`;
+    }
+
+    /* --------------------------------------------------------------------------
+       Search results: series that are only on IMDb (no Letterboxd page), above Letterboxd's results.
+       The best matches are checked one at a time through /imdb/<ID>/, remembered like episode pages.
+       -------------------------------------------------------------------------- */
+
+    const IMDB_SEARCH_CHECKED = 6; // best matches checked on Letterboxd
+    const IMDB_SEARCH_SHOWN = 3; // the others behind "more", so Letterboxd's results stay close
+    const IMDB_SEARCH_GAP_MS = 500;
+    let imdbSearchRun = 0;
+
+    // "/search/<query>/" (All) or "/search/films/<query>/", first page
+    function getSearchQuery() {
+        const m = window.location.pathname.match(/^\/search\/(?:films\/)?([^\/]+)\/?$/);
+        if (!m) return null;
+        try {
+            return decodeURIComponent(m[1].replace(/\+/g, ' ')).trim();
+        } catch (e) {
+            return null;
+        }
+    }
+
+    const isSearchResultsPage = () => !!getSearchQuery() && !!document.getElementById('search-header');
+
+    async function injectImdbSearchResults() {
+        const query = getSearchQuery();
+        const existing = document.getElementById('lbc-imdb-search');
+        if (existing && existing.dataset.query === query) return;
+        existing?.remove();
+        const header = document.getElementById('search-header');
+        if (!query || query.length < 2 || !header) return;
+        const run = ++imdbSearchRun;
+
+        const section = makeEl('section', 'lbc-imdb-search');
+        section.id = 'lbc-imdb-search';
+        section.dataset.query = query;
+        section.hidden = true;
+        const heading = makeEl('h3', 'lbc-is-heading');
+        heading.append(makeEl('span', '', 'Series only on IMDb'), makeEl('span', 'lbc-is-heading-note', 'No Letterboxd page'));
+        const list = makeEl('ul', 'lbc-is-list');
+        const more = makeEl('button', 'lbc-is-more');
+        more.type = 'button';
+        more.hidden = true;
+        more.addEventListener('click', () => {
+            section.classList.add('is-open');
+            more.hidden = true;
+        });
+        section.append(heading, list, more, makeEl('p', 'lbc-is-source', `Series and ratings: IMDb public data. ${IMDB_CREDIT}`));
+        header.after(section);
+
+        try {
+            const { results } = await LBCEpisodes.ask({ type: 'imdb:search', query, limit: IMDB_SEARCH_CHECKED });
+            await LBCEpisodes.loadPages();
+            for (const series of results) {
+                if (run !== imdbSearchRun || !section.isConnected) return;
+                // Its own page, then its episodes' (checked once its own page is known to be missing)
+                let entry = LBCEpisodes.pageEntry(series.id);
+                if (entry === undefined || (entry.p === null && entry.e === undefined)) {
+                    try {
+                        entry = await LBCEpisodes.findSeriesPages(series, entry);
+                    } catch (e) {
+                        break; // refused or offline: no more checks this time
+                    }
+                    LBCEpisodes.rememberPage(series.id, entry);
+                    await new Promise(r => setTimeout(r, IMDB_SEARCH_GAP_MS));
+                }
+                if (entry.p === null && !entry.e && run === imdbSearchRun) {
+                    const item = buildSeriesResult(series);
+                    list.appendChild(item);
+                    const count = list.children.length;
+                    if (count > IMDB_SEARCH_SHOWN) {
+                        item.classList.add('is-extra');
+                        more.textContent = `${count - IMDB_SEARCH_SHOWN} more series from IMDb`;
+                        more.hidden = section.classList.contains('is-open');
+                    }
+                    section.hidden = false;
+                }
+            }
+        } catch (err) {
+            // IMDb data unavailable: Letterboxd's results stay as they are
+        }
+        LBCEpisodes.savePages();
+    }
+
+    function buildSeriesResult(series) {
+        const url = chrome.runtime.getURL(`series.html?id=${LBCEpisodes.tconst(series.id)}`);
+        const item = makeEl('li', 'lbc-is-item');
+
+        const poster = makeEl('a', 'lbc-is-poster');
+        poster.href = url;
+        poster.setAttribute('aria-hidden', 'true');
+        poster.tabIndex = -1;
+        poster.appendChild(makeEl('span', 'lbc-is-poster-title', series.title));
+
+        const body = makeEl('div', 'lbc-is-body');
+        const title = makeEl('h2', 'lbc-is-title');
+        const link = makeEl('a', '', series.title);
+        link.href = url;
+        link.title = 'Episodes, ratings and your progress (page of the extension)';
+        title.appendChild(link);
+        const years = LBCEpisodes.seriesYears(series);
+        if (years) title.append(' ', makeEl('small', 'lbc-is-year', years));
+        body.appendChild(title);
+        const meta = makeEl('p', 'lbc-is-meta');
+        if (series.original) meta.appendChild(makeEl('span', 'lbc-is-original', series.original));
+        meta.appendChild(makeEl('span', '', 'TV series'));
+        body.appendChild(meta);
+
+        const rating = makeEl('a', 'lbc-is-rating');
+        rating.href = LBCEpisodes.imdbUrl(series.id);
+        rating.target = '_blank';
+        rating.rel = 'noopener';
+        rating.title = 'The series on IMDb';
+        rating.appendChild(makeEl('span', 'lbc-rating-service', 'IMDb'));
+        if (typeof series.rating === 'number') {
+            rating.append(makeEl('strong', 'lbc-is-score', series.rating.toFixed(1)), makeEl('span', 'lbc-is-votes', `${formatVoteCount(series.votes)} votes`));
+        }
+        item.append(poster, body, rating);
+        return item;
+    }
+
+    function removeImdbSearchResults() {
+        imdbSearchRun++;
+        document.getElementById('lbc-imdb-search')?.remove();
+    }
+
+    /* ==========================================================================
        Update notice: a newer release on GitHub
        Unpacked (Chrome) extensions can't update themselves, so the notice links to the release.
        Closing it hides it for 24 hours (a newer version than the one dismissed shows right away).
@@ -4554,6 +4904,25 @@
     const UPDATE_STORAGE_KEY = 'lbc_update'; // { checkedAt, latest, url, dismissedVersion, dismissedUntil }
     const UPDATE_CHECK_INTERVAL_MS = 6 * 3600000; // GitHub allows 60 unauthenticated calls / hour
     const UPDATE_SNOOZE_MS = 24 * 3600000;
+
+    // Changes made to a stored key elsewhere: another tab, or the popup's Local data view
+    function watchStoredKey(key, onChange) {
+        if (!extStorage) return;
+        try {
+            chrome.storage.onChanged.addListener((changes, area) => {
+                if (area === 'local' && changes[key]) onChange(changes[key]);
+            });
+        } catch (e) {}
+    }
+
+    // Entries deleted from a stored object (in the popup's Local data view) leave this tab's copy too,
+    // so that its next save doesn't bring them back. The extension's own saves only add entries.
+    function forgetDeletedEntries(change, forget) {
+        const next = change.newValue || {};
+        Object.keys(change.oldValue || {}).forEach(id => {
+            if (!(id in next)) forget(id);
+        });
+    }
 
     function storageGet(key) {
         return new Promise((resolve) => {
@@ -4687,7 +5056,7 @@
        ========================================================================== */
 
     // Every feature is on unless switched off in the popup
-    const DEFAULT_FEATURES = { picker: true, stats: true, follow: true, compat: true, recs: true, updates: true };
+    const DEFAULT_FEATURES = { picker: true, stats: true, follow: true, compat: true, recs: true, imdb: true, trailer: true, updates: true };
     let enabledFeatures = { ...DEFAULT_FEATURES };
 
     const PAGE_FEATURES = [
@@ -4695,7 +5064,10 @@
         { key: 'stats', matches: () => isDiaryPage() || isFilmsPage(), inject: injectStatsButton, remove: removeStatsButton },
         { key: 'follow', matches: isFollowPage, inject: injectFollowButton, remove: removeFollowButton },
         { key: 'compat', matches: isCompatPage, inject: injectCompatButton, remove: removeCompatButton },
-        { key: 'recs', matches: isRecsPage, inject: injectRecsButton, remove: removeRecsButton }
+        { key: 'recs', matches: isRecsPage, inject: injectRecsButton, remove: removeRecsButton },
+        { key: 'imdb', matches: isFilmMainPage, inject: injectImdbRating, remove: removeImdbExtras },
+        { key: 'imdb', matches: isSearchResultsPage, inject: injectImdbSearchResults, remove: removeImdbSearchResults },
+        { key: 'trailer', matches: isFilmMainPage, inject: injectTrailerButtons, remove: removeTrailerButtons }
     ];
 
     /**

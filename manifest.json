@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Letterboxd Companion",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Random film picker for watchlists & lists, diary & film stats with watch time, follow check and taste compatibility for Letterboxd.",
   "icons": {
     "16": "icons/icon16.png",
@@ -24,17 +24,31 @@
   ],
   "host_permissions": [
     "*://letterboxd.com/*",
-    "*://*.letterboxd.com/*"
+    "*://*.letterboxd.com/*",
+    "https://datasets.imdbws.com/*"
   ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
   "content_scripts": [
     {
       "matches": [
         "*://letterboxd.com/*",
         "*://www.letterboxd.com/*"
       ],
-      "js": ["content.js"],
-      "css": ["content.css"],
+      "js": ["episodes.js", "content.js"],
+      "css": ["content.css", "episodes.css"],
       "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["series.html"],
+      "matches": [
+        "*://letterboxd.com/*",
+        "*://*.letterboxd.com/*"
+      ]
     }
   ],
   "browser_specific_settings": {

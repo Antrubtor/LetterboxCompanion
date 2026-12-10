@@ -1,0 +1,461 @@
+/* ==========================================================================
+   Episodes block of a series: film pages (content script) and the extension's series page
+   ========================================================================== */
+.lbc-episodes {
+    margin-top: 28px;
+    padding: 14px 16px 12px;
+    background: #192026;
+    border: 1px solid #28323c;
+    border-radius: 4px;
+    font-size: 12px;
+    color: #99aabb;
+}
+
+.lbc-ep-loading {
+    margin: 0;
+    color: #8899aa;
+}
+
+.lbc-ep-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+
+.lbc-ep-kicker {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #667788;
+}
+
+.lbc-ep-title {
+    margin: 2px 0 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffffff;
+    line-height: 1.25;
+}
+
+.lbc-ep-sub {
+    margin: 3px 0 0;
+    color: #99aabb;
+}
+
+.lbc-ep-imdb-series {
+    flex: 0 0 auto;
+    margin-top: 2px;
+    color: #667788;
+    font-size: 11px;
+    text-decoration: none;
+}
+
+.lbc-ep-imdb-series:hover {
+    color: #ffffff;
+}
+
+.lbc-ep-progress {
+    margin-top: 12px;
+}
+
+.lbc-ep-bar {
+    height: 4px;
+    background: #202830;
+    border-radius: 2px;
+    overflow: hidden;
+}
+
+.lbc-ep-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #00e054, #40bcf4);
+    border-radius: 2px;
+    transition: width 0.3s ease;
+}
+
+.lbc-ep-progress-text {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 5px;
+    font-size: 11px;
+    color: #8899aa;
+}
+
+.lbc-ep-textbtn {
+    flex: none;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: #667788;
+    font-family: inherit;
+    font-size: 11px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.lbc-ep-textbtn:hover {
+    color: #ffffff;
+    text-decoration: underline;
+}
+
+.lbc-ep-textbtn.is-confirm {
+    color: #ff8000;
+}
+
+.lbc-ep-seasons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+}
+
+.lbc-ep-season {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    padding: 3px 8px;
+    background: #202830;
+    border: 1px solid #303840;
+    border-radius: 3px;
+    color: #99aabb;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.lbc-ep-season:hover {
+    color: #ffffff;
+}
+
+.lbc-ep-season.is-active {
+    color: #ffffff;
+    border-color: #00e054;
+}
+
+.lbc-ep-season-count {
+    font-weight: 400;
+    color: #667788;
+}
+
+.lbc-ep-season.is-done .lbc-ep-season-count {
+    color: #00e054;
+}
+
+.lbc-ep-list {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+}
+
+.lbc-ep-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 4px;
+    border-bottom: 1px solid #202830;
+}
+
+.lbc-ep-row:last-child {
+    border-bottom: 0;
+}
+
+.lbc-ep-row.is-current {
+    background: rgba(0, 224, 84, 0.07);
+    border-radius: 3px;
+}
+
+.lbc-ep-check {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid #556677;
+    border-radius: 50%;
+    background: transparent;
+    color: #14181c;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 16px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.lbc-ep-check:hover {
+    border-color: #00e054;
+}
+
+.lbc-ep-row.is-watched .lbc-ep-check {
+    background: #00e054;
+    border-color: #00e054;
+}
+
+.lbc-ep-code {
+    flex: 0 0 36px;
+    color: #ccddee;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.lbc-ep-row.is-next .lbc-ep-code {
+    color: #40bcf4;
+}
+
+.lbc-ep-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #ffffff;
+}
+
+.lbc-ep-here {
+    margin-left: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #00e054;
+}
+
+.lbc-ep-rating {
+    flex: 0 0 44px;
+    text-align: right;
+    color: #ccddee;
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+}
+
+a.lbc-ep-rating:hover {
+    color: #f5c518;
+}
+
+.lbc-ep-more {
+    display: block;
+    margin: 8px auto 0;
+    padding: 4px 12px;
+    background: #202830;
+    border: 1px solid #303840;
+    border-radius: 3px;
+    color: #ccddee;
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.lbc-ep-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 9px 12px;
+    background: #14181c;
+    border: 1px solid #28323c;
+    border-radius: 4px;
+}
+
+.lbc-ep-next {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.lbc-ep-next-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #667788;
+}
+
+.lbc-ep-next-line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    color: #ccddee;
+}
+
+.lbc-ep-next-code {
+    flex: none;
+    color: #ffffff;
+}
+
+.lbc-ep-next-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lbc-ep-next-title:empty {
+    display: none; /* title not known (yet): no double gap */
+}
+
+.lbc-ep-next-rating {
+    flex: none;
+    color: #99aabb;
+}
+
+.lbc-ep-btn {
+    flex: none;
+    white-space: nowrap;
+    padding: 5px 10px;
+    background: #00b040;
+    border: 1px solid #00b040;
+    border-radius: 3px;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.lbc-ep-btn:hover {
+    background: #00e054;
+    border-color: #00e054;
+}
+
+.lbc-ep-nav {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 10px;
+    font-size: 12px;
+}
+
+.lbc-ep-nav a {
+    color: #99aabb;
+    text-decoration: none;
+}
+
+.lbc-ep-nav a:hover {
+    color: #ffffff;
+}
+
+.lbc-ep-source {
+    margin: 12px 0 0;
+    font-size: 10px;
+    line-height: 1.4;
+    color: #556677;
+}
+
+/* Episode titles looked up on Letterboxd */
+.lbc-ep-lookup {
+    margin: 10px 0 0;
+    font-size: 11px;
+    color: #667788;
+}
+
+.lbc-ep-lookup[hidden] {
+    display: none;
+}
+
+.lbc-ep-name.is-pending {
+    color: #445566;
+}
+
+.lbc-ep-nav a {
+    max-width: 48%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Narrow screens (Firefox for Android, small windows) */
+@media (max-width: 600px) {
+    .lbc-episodes {
+        padding: 12px;
+    }
+    .lbc-ep-row {
+        gap: 8px;
+    }
+    .lbc-ep-actions {
+        flex-wrap: wrap;
+    }
+    .lbc-ep-actions .lbc-ep-btn {
+        width: 100%;
+    }
+}
+
+/* Episode titles: the link to the episode (Letterboxd, or IMDb when Letterboxd hasn't it) */
+.lbc-ep-title-link {
+    color: #ffffff;
+    text-decoration: none;
+    transition: color 0.15s ease;
+}
+
+.lbc-ep-title-link:hover {
+    color: #00e054;
+}
+
+.lbc-ep-title-link.is-imdb {
+    color: #99aabb;
+}
+
+.lbc-ep-title-link.is-imdb::after {
+    content: ' ↗';
+    color: #556677;
+    font-size: 10px;
+}
+
+.lbc-ep-title-link.is-imdb:hover {
+    color: #f5c518;
+}
+
+/* Not looked up yet (on Letterboxd's pages): a click looks for its Letterboxd page, IMDb if it has none.
+   The mark spins while pages are looked for, and after a click. */
+.lbc-ep-title-link.is-unchecked {
+    color: #99aabb;
+}
+
+.lbc-ep-title-link.is-unchecked::after {
+    content: '↻';
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    margin-left: 4px;
+    color: #556677;
+    font-size: 10px;
+    line-height: 1;
+    text-align: center; /* a square box: it spins on its centre */
+}
+
+.lbc-ep-title-link.is-unchecked:hover {
+    color: #ffffff;
+}
+
+.lbc-episodes.is-looking-up .lbc-ep-title-link.is-unchecked::after,
+.lbc-ep-title-link.is-unchecked.is-busy::after {
+    animation: lbc-ep-spin 1.2s linear infinite;
+}
+
+@keyframes lbc-ep-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lbc-episodes.is-looking-up .lbc-ep-title-link.is-unchecked::after,
+    .lbc-ep-title-link.is-unchecked.is-busy::after {
+        animation: none;
+    }
+}
+
+.lbc-ep-name.is-pending .lbc-ep-title-link {
+    color: #445566;
+}
+
+.lbc-ep-title-link.is-busy,
+.lbc-ep-navlink.is-busy {
+    opacity: 0.5;
+    pointer-events: none;
+}
