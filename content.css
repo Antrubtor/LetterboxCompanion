@@ -2464,29 +2464,38 @@
     color: #667788;
 }
 
-/* YouTube button next to Letterboxd's trailer link (or alone, as a search) */
-.lbc-yt-btn {
-    display: inline-flex;
+/* YouTube logo on the line of Letterboxd's trailer link (or alone in the panel's header, as a search).
+   The id outweighs Letterboxd's rules for the links of .trailer-link */
+.trailer-link:has(> #lbc-trailer) {
+    display: flex;
     align-items: center;
-    gap: 3px;
-    margin-left: 10px;
-    color: #99aabb;
-    text-decoration: none;
-    white-space: nowrap;
 }
 
-.lbc-trailer-search .lbc-yt-btn {
+.watch-panel .header > .lbc-trailer-search {
+    margin-left: auto;
+}
+
+#lbc-trailer {
+    display: block;
+    flex: none;
+    margin-left: 8px;
+    padding: 0;
+    line-height: 0;
+    transition: filter 0.15s ease;
+}
+
+.lbc-trailer-search #lbc-trailer {
     margin-left: 0;
 }
 
-.lbc-yt-btn svg {
-    width: 10px;
-    height: 10px;
-    color: #ff3d3d;
+#lbc-trailer svg {
+    display: block;
+    width: 20px;
+    height: 14px;
 }
 
-.lbc-yt-btn:hover {
-    color: #ffffff;
+#lbc-trailer:hover {
+    filter: brightness(1.15);
 }
 
 /* First download: the series are read after the ratings */

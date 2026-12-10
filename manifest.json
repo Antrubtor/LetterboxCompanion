@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Letterboxd Companion",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Random film picker for watchlists & lists, diary & film stats with watch time, follow check and taste compatibility for Letterboxd.",
   "icons": {
     "16": "icons/icon16.png",

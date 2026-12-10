@@ -4558,7 +4558,9 @@
        ========================================================================== */
 
     const IMDB_CREDIT = LBCEpisodes.IMDB_CREDIT;
-    let trailerPending = false;
+    let trailerObserver = null;
+    let trailerCheck = 0;
+    let trailerSearchTimer = 0;
 
     // The film page, or its log window (/film/<slug>/review/), which opens over it
     function isFilmMainPage() {
@@ -4679,60 +4681,83 @@
     }
 
     /**
-     * Trailer: Letterboxd's own link keeps its player; a YouTube button opens the video in a new tab.
-     * Without a trailer on Letterboxd, the button searches YouTube.
+     * Trailer: Letterboxd's own link keeps its player; the YouTube logo next to it opens the video on
+     * YouTube in a new tab. Without a trailer on Letterboxd, the logo searches YouTube.
+     * Letterboxd first shows a stand-in "Where to watch" panel, then replaces it with the loaded one,
+     * which takes the logo with it: the logo is put back whenever it's missing.
      */
-    function waitForElement(selector, maxMs) {
-        return new Promise((resolve) => {
-            const t0 = Date.now();
-            const check = () => {
-                const found = document.querySelector(selector);
-                if (found || Date.now() - t0 > maxMs) resolve(found || null);
-                else setTimeout(check, 250);
-            };
-            check();
-        });
-    }
-
-    function createYouTubeButton(href, label, title) {
+    function createYouTubeLogo(href, title) {
         const a = makeEl('a', 'lbc-yt-btn');
         a.id = 'lbc-trailer';
         a.href = href;
         a.target = '_blank';
         a.rel = 'noopener';
         a.title = title;
-        a.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.6 8z" fill="currentColor"/></svg>';
-        a.append(label);
+        a.setAttribute('aria-label', title);
+        a.innerHTML = '<svg viewBox="0 0 28 20" aria-hidden="true"><path fill="#ff0000" d="M27.4 3.1A3.5 3.5 0 0 0 24.9.6C22.7 0 14 0 14 0S5.3 0 3.1.6A3.5 3.5 0 0 0 .6 3.1C0 5.3 0 10 0 10s0 4.7.6 6.9a3.5 3.5 0 0 0 2.5 2.5C5.3 20 14 20 14 20s8.7 0 10.9-.6a3.5 3.5 0 0 0 2.5-2.5C28 14.7 28 10 28 10s0-4.7-.6-6.9z"/><path fill="#ffffff" d="M11.2 14.3 18.5 10l-7.3-4.3z"/></svg>';
         return a;
     }
 
-    function injectTrailerButtons() {
-        if (trailerPending || document.getElementById('lbc-trailer')) return;
-        trailerPending = true;
-        // The "Where to watch" panel (with Letterboxd's trailer link) is loaded after the page
-        waitForElement('section.watch-panel', 8000).then((panel) => {
-            trailerPending = false;
-            if (document.getElementById('lbc-trailer') || enabledFeatures.trailer === false || !isFilmMainPage()) return;
+    // Letterboxd's trailer link (its YouTube video) in the page as it is now: the one shown, as narrow
+    // windows get a second one
+    function letterboxdTrailer() {
+        const found = [];
+        for (const link of document.querySelectorAll('.trailer-link a[href]:not(.lbc-yt-btn)')) {
+            const href = link.getAttribute('href') || '';
+            const video = /youtu/.test(href) && href.match(/(?:\/embed\/|[?&]v=|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+            if (video) found.push({ place: link.closest('.trailer-link'), video: video[1], shown: link.getClientRects().length > 0 });
+        }
+        return found.find(t => t.shown) || found[0] || null;
+    }
 
-            const letterboxdLink = (panel || document).querySelector('.trailer-link a[href*="youtube"]');
-            const videoId = ((letterboxdLink && letterboxdLink.getAttribute('href')) || '').match(/\/embed\/([A-Za-z0-9_-]{6,})/);
-            if (videoId) {
-                letterboxdLink.closest('.trailer-link').appendChild(
-                    createYouTubeButton(`https://www.youtube.com/watch?v=${videoId[1]}`, 'YouTube', 'Open the trailer on YouTube in a new tab'));
-                return;
-            }
-
+    function placeTrailerLogo() {
+        if (enabledFeatures.trailer === false || !isFilmMainPage()) return;
+        const current = document.getElementById('lbc-trailer');
+        const trailer = letterboxdTrailer();
+        if (trailer) {
+            const href = `https://www.youtube.com/watch?v=${trailer.video}`;
+            if (current && current.parentElement === trailer.place && current.getAttribute('href') === href) return;
+            clearTimeout(trailerSearchTimer);
+            trailerSearchTimer = 0;
+            clearTrailerLogos();
+            trailer.place.appendChild(createYouTubeLogo(href, 'Open the trailer on YouTube in a new tab'));
+            return;
+        }
+        if (current && !current.closest('.lbc-trailer-search')) current.remove(); // its trailer link is gone
+        if (document.getElementById('lbc-trailer') || trailerSearchTimer) return;
+        // No trailer: the search waits for the page to settle, as the loaded panel can still bring one
+        trailerSearchTimer = setTimeout(() => {
+            trailerSearchTimer = 0;
+            if (enabledFeatures.trailer === false || !isFilmMainPage() || document.getElementById('lbc-trailer') || letterboxdTrailer()) return;
+            const header = document.querySelector('.watch-panel .header');
+            if (!header) return; // no panel yet: its arrival checks again
             const query = [getPageFilmTitle(), getPageFilmYear(), 'trailer'].filter(Boolean).join(' ');
             const wrap = makeEl('p', 'trailer-link lbc-trailer-search');
-            wrap.appendChild(createYouTubeButton(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, 'Trailer', 'Search the trailer on YouTube in a new tab'));
-            const header = panel && panel.querySelector('.header');
-            if (header) header.appendChild(wrap);
-            else (document.querySelector('#js-poster-col') || document.querySelector('section.col-main'))?.appendChild(wrap);
+            wrap.appendChild(createYouTubeLogo(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, 'Search the trailer on YouTube in a new tab'));
+            header.appendChild(wrap);
+        }, 1500);
+    }
+
+    function injectTrailerButtons() {
+        placeTrailerLogo();
+        if (trailerObserver) return;
+        trailerObserver = new MutationObserver(() => {
+            if (!trailerCheck) trailerCheck = setTimeout(() => { trailerCheck = 0; placeTrailerLogo(); }, 100);
         });
+        trailerObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
+    function clearTrailerLogos() {
+        document.querySelectorAll('.lbc-trailer-search, #lbc-trailer').forEach(node => node.remove());
     }
 
     function removeTrailerButtons() {
-        document.querySelectorAll('.lbc-trailer-search, #lbc-trailer').forEach(node => node.remove());
+        if (trailerObserver) trailerObserver.disconnect();
+        trailerObserver = null;
+        clearTimeout(trailerCheck);
+        clearTimeout(trailerSearchTimer);
+        trailerCheck = trailerSearchTimer = 0;
+        clearTrailerLogos();
     }
 
     /* --------------------------------------------------------------------------
