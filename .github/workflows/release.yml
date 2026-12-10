@@ -40,7 +40,12 @@ jobs:
         run: |
           mkdir -p ext dist
           cp -r manifest.json background.js episodes.js episodes.css content.js content.css popup.html popup.css popup.js series.html series.css series.js icons ext/
-          (cd ext && zip -r "../dist/letterboxd-companion-${{ steps.vars.outputs.TAG }}-chrome.zip" .)
+          # The manifest names the background twice: background.service_worker for Chrome,
+          # background.scripts for Firefox. Chrome warns about the Firefox key, so its package
+          # leaves it out; ext/ (the Firefox build, signed below) keeps both.
+          cp -r ext ext-chrome
+          jq 'del(.background.scripts)' manifest.json > ext-chrome/manifest.json
+          (cd ext-chrome && zip -r "../dist/letterboxd-companion-${{ steps.vars.outputs.TAG }}-chrome.zip" .)
 
       # Firefox only installs add-ons signed by Mozilla. "unlisted" = signed for self-distribution
       # (not published on addons.mozilla.org); updates come from updates.json below.
