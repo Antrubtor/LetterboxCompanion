@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Options • Letterboxd Companion</title>
+    <link rel="icon" type="image/png" href="icons/icon32.png">
+    <link rel="stylesheet" href="options.css">
+</head>
+<body>
+    <header class="op-bar">
+        <div class="op-wrap op-bar-inner">
+            <a class="op-brand" href="https://letterboxd.com/" title="Letterboxd">
+                <img src="icons/icon32.png" alt="" width="22" height="22">
+                <span>Letterboxd Companion</span>
+            </a>
+            <span class="op-version" id="version"></span>
+        </div>
+    </header>
+
+    <main class="op-wrap">
+        <section class="op-section" id="access">
+            <h2 class="op-heading">Sites</h2>
+            <p class="op-note">What your browser lets the extension use. Firefox doesn't ask again for a site that an update adds, so IMDb's files can need your OK here.</p>
+            <ul class="op-sites" id="sites"></ul>
+            <div class="op-row">
+                <button type="button" class="op-button is-primary" id="allow" hidden>Allow</button>
+                <p class="op-result" id="access-result" role="status"></p>
+            </div>
+        </section>
+
+        <section class="op-section" id="backup">
+            <h2 class="op-heading">Back up &amp; restore</h2>
+            <p class="op-note">Your switches, the progress of your series, your best friends and your watchlist tags, in one file to bring into another browser or computer. IMDb data and what the extension reads again from Letterboxd aren't in it.</p>
+            <div class="op-row">
+                <button type="button" class="op-button is-primary" id="export">Download a backup</button>
+                <span class="op-summary" id="export-summary"></span>
+            </div>
+            <div class="op-row">
+                <label class="op-button op-file">
+                    <span>Restore from a backup…</span>
+                    <input type="file" id="import-file" accept=".json,application/json">
+                </label>
+                <span class="op-summary">What's in it is added to what this browser has.</span>
+            </div>
+            <div class="op-preview" id="import-preview" hidden>
+                <p id="import-summary"></p>
+                <div class="op-row">
+                    <button type="button" class="op-button is-primary" id="import-apply">Restore</button>
+                    <button type="button" class="op-button" id="import-cancel">Cancel</button>
+                </div>
+            </div>
+            <p class="op-result" id="backup-result" role="status"></p>
+        </section>
+    </main>
+
+    <footer class="op-wrap op-footer">
+        <p>Everything stays on this computer. Letterboxd Companion is not affiliated with Letterboxd or IMDb.</p>
+    </footer>
+
+    <script src="options.js"></script>
+</body>
+</html>

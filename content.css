@@ -2677,3 +2677,757 @@
     color: #556677;
     font-size: 10px;
 }
+
+/* ==========================================================================
+   IMDb's files not allowed by the browser: notice on film pages
+   ========================================================================== */
+.lbc-allow-link {
+    padding: 0;
+    background: none;
+    border: 0;
+    color: #f5c518;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.lbc-allow-link:hover {
+    text-decoration: underline;
+}
+
+#lbc-access-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 999998;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(360px, calc(100vw - 48px));
+    padding: 14px 16px;
+    background: #1e252b;
+    border: 1px solid #2c3440;
+    border-left: 3px solid #f5c518;
+    border-radius: 4px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+    font-family: inherit;
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+#lbc-access-toast.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.lbc-access-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.lbc-access-text strong {
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.lbc-access-sub {
+    color: #8899aa;
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.lbc-access-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.lbc-access-allow,
+.lbc-access-later {
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 3px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.lbc-access-allow {
+    background: #f5c518;
+    color: #000000;
+}
+
+.lbc-access-allow:hover {
+    background: #ffd84d;
+}
+
+.lbc-access-later {
+    background: #2c3440;
+    color: #ccd7e0;
+}
+
+.lbc-access-later:hover {
+    background: #384350;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #lbc-access-toast {
+        transition: none;
+    }
+}
+
+/* ==========================================================================
+   Best friends: stars, and the two sections of the signed-in home page
+   ========================================================================== */
+.lbc-bf-star {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: #8899aa;
+    font: inherit;
+    cursor: pointer;
+    transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.lbc-bf-star svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+}
+
+.lbc-bf-star.is-on {
+    color: #ff8000;
+}
+
+.lbc-bf-star.is-on svg {
+    fill: currentColor;
+}
+
+.lbc-bf-star:hover,
+.lbc-bf-star:focus-visible {
+    color: #ffffff;
+}
+
+.lbc-bf-star.is-on:hover,
+.lbc-bf-star.is-on:focus-visible {
+    color: #ff9933;
+}
+
+.lbc-bf-star:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+/* Profile: a small button after Follow */
+.lbc-bf-star.-profile {
+    height: 25px;
+    margin-left: 8px;
+    padding: 0 10px;
+    border: 1px solid #456;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.075em;
+    text-transform: uppercase;
+}
+
+.lbc-bf-star.-profile svg {
+    width: 13px;
+    height: 13px;
+}
+
+.lbc-bf-star.-profile.is-on {
+    border-color: #ff8000;
+}
+
+/* Followers lists: an icon before the Follow button */
+.lbc-bf-star.-row {
+    width: 28px;
+    height: 28px;
+    margin-right: 6px;
+    vertical-align: middle;
+    border-radius: 50%;
+}
+
+.lbc-bf-star.-row svg {
+    width: 18px;
+    height: 18px;
+}
+
+.lbc-bf-star.-row:hover {
+    background: #2c3440;
+}
+
+td.col-follow:has(> .lbc-bf-star),
+td.table-follow-status:has(> .lbc-bf-star) {
+    white-space: nowrap;
+}
+
+td.col-follow > .lbc-bf-star + .follow-button-wrapper,
+td.table-follow-status > .lbc-bf-star + .follow-button-wrapper {
+    display: inline-block;
+    vertical-align: middle;
+}
+
+/* Home page: latest films of best friends, laid out like "New from friends" (its avatars overflow the posters) */
+#lbc-bf-activity .poster-list.-horizontal {
+    overflow: initial;
+}
+
+.lbc-bf-activity .lbc-bf-posters:empty {
+    display: none;
+}
+
+.lbc-bf-empty {
+    margin: 0;
+    color: #8899aa;
+    font-size: 13px;
+}
+
+.lbc-bf-empty:empty {
+    display: none;
+}
+
+.lbc-bf-poster img.image {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* Home page: best friends, then the people you follow, to star */
+.lbc-bf-hint {
+    margin: -4px 0 14px;
+    color: #8899aa;
+    font-size: 12px;
+}
+
+.lbc-bf-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 16px 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.lbc-bf-person {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    text-align: center;
+}
+
+.lbc-bf-avatar {
+    display: block;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #2c3440;
+    box-shadow: inset 0 0 0 1px rgba(221, 238, 255, 0.25);
+    transition: box-shadow 0.15s ease;
+}
+
+.lbc-bf-avatar img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.lbc-bf-person.is-best .lbc-bf-avatar {
+    box-shadow: 0 0 0 2px #ff8000;
+}
+
+.lbc-bf-name {
+    max-width: 100%;
+    overflow: hidden;
+    color: #ccd7e0;
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lbc-bf-name:hover {
+    color: #ffffff;
+}
+
+.lbc-bf-star.-tile {
+    position: absolute;
+    top: 42px;
+    left: calc(50% + 16px);
+    width: 26px;
+    height: 26px;
+    background: #14181c;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #456;
+}
+
+.lbc-bf-star.-tile svg {
+    width: 15px;
+    height: 15px;
+}
+
+.lbc-bf-person.is-best .lbc-bf-star.-tile {
+    box-shadow: 0 0 0 1px #ff8000;
+}
+
+.lbc-bf-none {
+    grid-column: 1 / -1;
+    color: #8899aa;
+    font-size: 13px;
+}
+
+.lbc-bf-more {
+    display: block;
+    margin: 16px auto 0;
+    padding: 7px 14px;
+    background: #2c3440;
+    border: 0;
+    border-radius: 3px;
+    color: #ccd7e0;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.lbc-bf-more:hover:not(:disabled) {
+    background: #384350;
+    color: #ffffff;
+}
+
+.lbc-bf-more[hidden] {
+    display: none;
+}
+
+/* ==========================================================================
+   Watchlist tags
+   ========================================================================== */
+
+/* Tag editor: chips, a box for a new tag, the tags used elsewhere */
+.lbc-tag-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    text-align: left;
+}
+
+.lbc-tag-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.lbc-tag-chips[hidden],
+.lbc-tag-suggestions[hidden] {
+    display: none;
+}
+
+.lbc-tag-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 2px 3px 2px 8px;
+    background: #40bcf4;
+    border-radius: 10px;
+    color: #14181c;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+}
+
+.lbc-tag-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lbc-tag-remove {
+    width: 16px;
+    height: 16px;
+    margin-left: 3px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 50%;
+    color: #14181c;
+    font: inherit;
+    font-size: 13px;
+    line-height: 16px;
+    cursor: pointer;
+}
+
+.lbc-tag-remove:hover {
+    background: rgba(20, 24, 28, 0.2);
+}
+
+.lbc-tag-form {
+    margin: 0;
+}
+
+.lbc-tag-input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 8px;
+    background: #ccd7e0;
+    border: 0;
+    border-radius: 3px;
+    color: #14181c;
+    font: inherit;
+    font-size: 12px;
+}
+
+.lbc-tag-input:focus {
+    background: #ffffff;
+    outline: none;
+}
+
+.lbc-tag-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.lbc-tag-suggest {
+    padding: 2px 8px;
+    background: none;
+    border: 1px solid #567;
+    border-radius: 10px;
+    color: #ccd7e0;
+    font: inherit;
+    font-size: 11px;
+    line-height: 16px;
+    cursor: pointer;
+}
+
+.lbc-tag-suggest:hover {
+    border-color: #40bcf4;
+    color: #40bcf4;
+}
+
+/* Film page: a row of the actions panel, under the Watchlist button */
+.lbc-film-tags {
+    list-style: none;
+    border-top: 1px solid #2c3440;
+}
+
+/* In Letterboxd's panel, as high as its own rows: without the padding and the line it gives its list items */
+.actions-panel > ul > li.lbc-film-tags.lbc-film-tags {
+    padding: 0;
+    border-top: 0;
+}
+
+.lbc-film-tags-summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    padding: 10px 12px;
+    background: none;
+    border: 0;
+    color: #99aabb;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.35;
+    text-align: center;
+    cursor: pointer;
+}
+
+.lbc-film-tags-summary svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+}
+
+.lbc-film-tags.has-tags .lbc-film-tags-summary {
+    color: #40bcf4;
+}
+
+.lbc-film-tags-summary:hover,
+.lbc-film-tags-summary:focus-visible {
+    color: #ffffff;
+}
+
+.lbc-film-tags-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lbc-film-tags .lbc-tag-editor {
+    display: none;
+    padding: 12px;
+}
+
+.lbc-film-tags.is-open .lbc-tag-editor {
+    display: flex;
+}
+
+.lbc-film-tags.is-open .lbc-film-tags-summary {
+    display: none;
+}
+
+.lbc-film-tags-done {
+    align-self: flex-end;
+    padding: 4px 10px;
+    background: #00a32a;
+    border: 0;
+    border-radius: 3px;
+    color: #ffffff;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.lbc-film-tags-done:hover {
+    background: #00c030;
+}
+
+/* Your watchlist page: the tags in use, to show the films of one */
+.lbc-tagbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 14px;
+}
+
+.lbc-tagbar-label {
+    margin-right: 4px;
+    color: #99aabb;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.075em;
+    text-transform: uppercase;
+}
+
+.lbc-tagbar-hint {
+    color: #678;
+    font-size: 12px;
+}
+
+.lbc-tagbar-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    background: #2c3440;
+    border: 0;
+    border-radius: 12px;
+    color: #ccd7e0;
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    cursor: pointer;
+}
+
+.lbc-tagbar-chip:hover {
+    background: #384350;
+    color: #ffffff;
+}
+
+.lbc-tagbar-chip.is-active {
+    background: #40bcf4;
+    color: #14181c;
+    font-weight: 600;
+}
+
+.lbc-tagbar-count {
+    color: inherit;
+    font-size: 11px;
+    opacity: 0.65;
+}
+
+.lbc-tag-hidden {
+    display: none !important;
+}
+
+.lbc-tag-results-status {
+    margin: 0 0 12px;
+    color: #99aabb;
+    font-size: 13px;
+}
+
+.lbc-tag-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.lbc-tag-grid .griditem {
+    position: relative;
+    width: 125px;
+}
+
+.lbc-tag-grid .film-poster img.image {
+    display: block;
+    width: 125px;
+    height: 187px;
+    border-radius: 4px;
+    background: #2c3440;
+}
+
+/* A tag button on each poster (on hover, or always once it has tags) and its first tag */
+.lbc-tag-poster {
+    position: relative;
+}
+
+.lbc-poster-tag-btn {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    background: rgba(20, 24, 28, 0.85);
+    border: 0;
+    border-radius: 50%;
+    color: #ffffff;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.lbc-poster-tag-btn svg {
+    width: 13px;
+    height: 13px;
+}
+
+.lbc-tag-poster:hover .lbc-poster-tag-btn,
+.lbc-poster-tag-btn:focus-visible,
+.lbc-poster-tag-btn.has-tags {
+    opacity: 1;
+}
+
+.lbc-poster-tag-btn.has-tags {
+    background: #40bcf4;
+    color: #14181c;
+}
+
+.lbc-poster-tag-btn:hover {
+    background: #ffffff;
+    color: #14181c;
+}
+
+.lbc-poster-tags {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    z-index: 3;
+    overflow: hidden;
+    padding: 1px 6px;
+    background: rgba(20, 24, 28, 0.88);
+    border-radius: 3px;
+    color: #40bcf4;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.lbc-tag-pop {
+    position: absolute;
+    z-index: 999990;
+    width: 250px;
+    padding: 12px;
+    background: #1e252b;
+    border: 1px solid #384350;
+    border-radius: 4px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+}
+
+.lbc-tag-pop-title {
+    margin: 0 0 8px;
+    overflow: hidden;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lbc-tag-gone {
+    margin: 18px 0 0;
+    color: #8899aa;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.lbc-tag-gone a {
+    color: #ccd7e0;
+}
+
+.lbc-tag-gone a:hover {
+    color: #40bcf4;
+}
+
+.lbc-tag-forget {
+    padding: 0;
+    background: none;
+    border: 0;
+    color: #40bcf4;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.lbc-tag-forget:hover {
+    text-decoration: underline;
+}
+
+.lbc-tag-grid .film-poster {
+    position: relative;
+}
+
+.lbc-tag-noposter {
+    display: none;
+}
+
+.lbc-tag-grid .lbc-no-poster img.image {
+    visibility: hidden;
+}
+
+.lbc-tag-grid .lbc-no-poster .lbc-tag-noposter {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px;
+    color: #99aabb;
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: center;
+}

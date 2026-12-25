@@ -1,19 +1,128 @@
 // Popup Script
 document.addEventListener('DOMContentLoaded', () => {
     const toggleSound = document.getElementById('toggle-sound');
+    const bfOrderInputs = document.querySelectorAll('input[name="bf-order"]');
     const featureToggles = document.querySelectorAll('.feature-toggle');
 
     const tiles = document.querySelectorAll('.page-tile');
 
-    // Tiles of switched-off features stay clickable but are dimmed
+    // Tiles of switched-off features stay clickable but are dimmed, and so is the best friends' order without Best friends
     const dimTiles = (features) => {
         tiles.forEach(tile => tile.classList.toggle('is-off', features[tile.dataset.feature] === false));
+        bfOrderInputs.forEach(input => { input.disabled = features.friends === false; });
+        document.getElementById('bf-order-row').classList.toggle('is-off', features.friends === false);
     };
+
+    /* ----------------------------------------------------------------------
+       What each setting does: the ⓘ next to its name shows it on hover, click or keyboard focus (and
+       the name itself after a moment, like a tooltip). A click elsewhere or Escape hides it.
+       ---------------------------------------------------------------------- */
+
+    const tip = document.getElementById('tip');
+    let tipOwner = null; // the ⓘ whose text is shown
+    let tipPinned = false; // opened by a click: stays until a click elsewhere or Escape
+    let tipTimer = 0;
+
+    function showTip(button) {
+        clearTimeout(tipTimer);
+        if (tipOwner && tipOwner !== button) tipOwner.removeAttribute('aria-describedby');
+        tipOwner = button;
+        button.setAttribute('aria-describedby', 'tip');
+        tip.textContent = button.dataset.tip;
+        tip.style.left = '0px'; // measured at full width, then placed
+        tip.style.top = '0px';
+        tip.hidden = false;
+        // Under the ⓘ, or over it when there's no room below, always inside the popup
+        const box = button.getBoundingClientRect();
+        const width = tip.offsetWidth;
+        const height = tip.offsetHeight;
+        const centre = box.left + box.width / 2;
+        const left = Math.round(Math.max(8, Math.min(centre - width / 2, document.documentElement.clientWidth - width - 8)));
+        const below = box.bottom + 8 + height <= window.innerHeight - 4 || box.top - 8 - height < 4;
+        tip.classList.toggle('is-above', !below);
+        tip.style.left = `${left}px`;
+        tip.style.top = `${Math.round(below ? box.bottom + 8 : box.top - 8 - height)}px`;
+        tip.style.setProperty('--arrow-x', `${Math.round(Math.max(10, Math.min(centre - left, width - 10)))}px`);
+    }
+
+    function hideTip() {
+        clearTimeout(tipTimer);
+        tipPinned = false;
+        if (!tipOwner) return;
+        tipOwner.removeAttribute('aria-describedby');
+        tipOwner = null;
+        tip.hidden = true;
+    }
+
+    // A text that changes while it shows (IMDb data) is shown again
+    const refreshTip = (button) => {
+        if (tipOwner === button) showTip(button);
+    };
+
+    const tipLater = (action, delay) => {
+        clearTimeout(tipTimer);
+        tipTimer = setTimeout(action, delay);
+    };
+
+    // The ⓘ under the pointer, or the one next to the name under it
+    function tipButtonAt(target) {
+        if (!target) return null;
+        const button = target.closest('.tip-btn');
+        if (button) return button;
+        const next = target.closest('.setting-label')?.nextElementSibling;
+        return next && next.classList.contains('tip-btn') ? next : null;
+    }
+
+    const elementOf = (event) => (event.target instanceof Element ? event.target : null);
+
+    document.addEventListener('pointerover', (event) => {
+        if (tipPinned) return;
+        const target = elementOf(event);
+        if (target && target.closest('#tip')) return clearTimeout(tipTimer); // its text can be hovered
+        const button = tipButtonAt(target);
+        if (button && button === tipOwner) clearTimeout(tipTimer);
+        else if (button) tipLater(() => showTip(button), tipOwner || target.closest('.tip-btn') ? 50 : 500);
+        else if (tipOwner) tipLater(hideTip, 150);
+        else clearTimeout(tipTimer);
+    });
+
+    document.documentElement.addEventListener('pointerleave', () => {
+        if (!tipPinned) tipLater(hideTip, 150);
+    });
+
+    document.addEventListener('click', (event) => {
+        const target = elementOf(event);
+        const button = target && target.closest('.tip-btn');
+        if (button && tipPinned && tipOwner === button) hideTip();
+        else if (button) {
+            showTip(button);
+            tipPinned = true;
+        } else if (tipPinned && !(target && target.closest('#tip'))) hideTip();
+    });
+
+    // From the keyboard, shown while the ⓘ has the focus
+    document.addEventListener('focusin', (event) => {
+        const button = elementOf(event)?.closest('.tip-btn');
+        if (button && button.matches(':focus-visible')) showTip(button);
+    });
+
+    document.addEventListener('focusout', (event) => {
+        if (event.target === tipOwner) hideTip();
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && tipOwner) {
+            event.preventDefault();
+            hideTip();
+        }
+    });
 
     // Preferences live in extension storage so content scripts on letterboxd.com can read them
     const loadMainView = () => {
-        chrome.storage.local.get(['lbrnd_sound', 'lbc_features', 'lbc_username'], (res) => {
+        chrome.storage.local.get(['lbrnd_sound', 'lbc_features', 'lbc_username', 'lbc_bf_order', LEVEL_KEY], (res) => {
             toggleSound.checked = res.lbrnd_sound !== false;
+            const order = res.lbc_bf_order === 'mixed' ? 'mixed' : 'latest'; // newest first unless mixed
+            bfOrderInputs.forEach(input => { input.checked = input.value === order; });
 
             // Every feature is on unless switched off here
             const features = res.lbc_features || {};
@@ -21,6 +130,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.checked = features[input.dataset.feature] !== false;
             });
             dimTiles(features);
+            levelSelect.value = LEVEL_INFO[res[LEVEL_KEY]] ? res[LEVEL_KEY] : 'default';
+            showLevel();
+            checkAccess();
 
             // Shortcuts to the signed-in member's pages (username saved by the content script)
             const username = typeof res.lbc_username === 'string' && /^[a-z0-9_-]+$/i.test(res.lbc_username) ? res.lbc_username : null;
@@ -36,6 +148,12 @@ document.addEventListener('DOMContentLoaded', () => {
         chrome.storage.local.set({ lbrnd_sound: toggleSound.checked });
     });
 
+    bfOrderInputs.forEach(input => {
+        input.addEventListener('change', () => {
+            if (input.checked) chrome.storage.local.set({ lbc_bf_order: input.value });
+        });
+    });
+
     featureToggles.forEach(input => {
         input.addEventListener('change', () => {
             const features = {};
@@ -48,8 +166,123 @@ document.addEventListener('DOMContentLoaded', () => {
             if (input.dataset.feature === 'imdb' && !input.checked) {
                 askBackground({ type: 'imdb:clear' }).then(refreshData);
             }
+            if (input.dataset.feature === 'imdb') {
+                showLevel();
+                checkAccess();
+            }
         });
     });
+
+    /* ----------------------------------------------------------------------
+       IMDb data: what to keep. Ratings only deletes the rest at once; any other choice downloads the
+       files again and replaces the base (background.js, applyLevel). Sizes measured in December 2026.
+       ---------------------------------------------------------------------- */
+
+    const LEVEL_KEY = 'lbc_imdb_level';
+    // Rated series: the ones IMDb has a rating for (142,000 in December 2026); all series: 382,000
+    const LEVEL_INFO = {
+        ratings: { download: 'about 9 MB from IMDb once a week', keeps: 'IMDb\'s ratings only, for film pages: no Episodes block, no series only on IMDb' },
+        series: { download: 'about 300 MB from IMDb once a month', keeps: 'the ratings, and the series IMDb has a rating for, with their episodes by season and their ratings, but no episode titles' },
+        default: { download: 'about 300 MB from IMDb once a month', keeps: 'the ratings, and the series IMDb has a rating for, with their episodes and the titles of the rated ones (what the extension kept so far)' },
+        allSeries: { download: 'about 300 MB from IMDb once a month', keeps: 'the ratings, and every IMDb series, rated or not, with its episodes and the titles of the rated ones' },
+        full: { download: 'about 300 MB from IMDb once a month', keeps: 'the ratings, and the series IMDb has a rating for, with every episode and its title, the longest series included' },
+        everything: { download: 'about 300 MB from IMDb once a month', keeps: 'the ratings, and every IMDb series, rated or not, with every episode and its title: the longest update, and the most memory while it runs' }
+    };
+    const levelSelect = document.getElementById('imdb-level');
+    const levelNote = document.getElementById('imdb-level-note');
+    const levelTip = document.getElementById('imdb-level-tip');
+    let levelWatch = null;
+    let levelBusy = false;
+
+    const imdbSwitchedOn = () => {
+        const input = document.querySelector('.feature-toggle[data-feature="imdb"]');
+        return !input || input.checked;
+    };
+
+    function describeProgress(p) {
+        if (!p || p.phase === 'idle') return 'Updating IMDb data…';
+        const pct = p.total ? ` ${Math.round((p.loaded / p.total) * 100)}%` : '';
+        switch (p.phase) {
+            case 'download-ratings': return `Downloading IMDb ratings…${pct}`;
+            case 'download-titles': return `Downloading IMDb titles…${pct}`;
+            case 'download-episodes': return `Downloading IMDb episodes…${pct}`;
+            case 'build': return `Saving the series…${pct}`;
+            default: return 'Updating IMDb data…';
+        }
+    }
+
+    function showLevel() {
+        const on = imdbSwitchedOn();
+        const info = LEVEL_INFO[levelSelect.value];
+        levelSelect.disabled = !on;
+        levelTip.dataset.tip = on ? `What IMDb data to keep on this computer. This choice keeps ${info.keeps}. It downloads ${info.download}.`
+            : 'What IMDb data to keep on this computer. IMDb & episodes is switched off: nothing is kept.';
+        refreshTip(levelTip);
+        if (!levelBusy) levelNote.textContent = on ? `Downloads ${info.download}` : 'Switched off: nothing kept';
+        watchLevel();
+    }
+
+    // While the background downloads, its progress replaces the note (the popup asks every second)
+    async function watchLevel() {
+        clearTimeout(levelWatch);
+        const status = imdbSwitchedOn() ? await askBackground({ type: 'imdb:status' }) : null;
+        levelBusy = !!(status && status.building);
+        levelNote.classList.toggle('is-busy', levelBusy);
+        if (levelBusy) {
+            levelNote.textContent = describeProgress(status.progress);
+            levelWatch = setTimeout(watchLevel, 1000);
+        } else if (imdbSwitchedOn()) {
+            levelNote.textContent = `Downloads ${LEVEL_INFO[levelSelect.value].download}`;
+        }
+    }
+
+    levelSelect.addEventListener('change', () => {
+        chrome.storage.local.set({ [LEVEL_KEY]: levelSelect.value }, () => {
+            showLevel();
+            setTimeout(watchLevel, 600); // the background starts on the change
+            if (!dataView.hidden) refreshData();
+        });
+    });
+
+    /* ----------------------------------------------------------------------
+       Sites the browser lets the extension use: Firefox doesn't ask for a site an update adds (IMDb's
+       files in 1.8), and both browsers let people withdraw one
+       ---------------------------------------------------------------------- */
+
+    const IMDB_ORIGINS = ['https://datasets.imdbws.com/*'];
+    const LETTERBOXD_ORIGINS = ['*://letterboxd.com/*', '*://*.letterboxd.com/*'];
+    const accessBanner = document.getElementById('access-banner');
+    let missingOrigins = [];
+
+    const allowed = (origins) => chrome.permissions.contains({ origins }).catch(() => true);
+
+    async function checkAccess() {
+        const [letterboxd, imdb] = await Promise.all([allowed(LETTERBOXD_ORIGINS), allowed(IMDB_ORIGINS)]);
+        missingOrigins = [...(letterboxd ? [] : LETTERBOXD_ORIGINS), ...(imdb || !imdbSwitchedOn() ? [] : IMDB_ORIGINS)];
+        accessBanner.hidden = !missingOrigins.length;
+        if (!letterboxd) {
+            document.getElementById('access-banner-title').textContent = 'Letterboxd Companion needs your OK';
+            document.getElementById('access-banner-text').textContent = imdb
+                ? 'Your browser doesn\'t let it run on letterboxd.com.'
+                : 'Your browser doesn\'t let it run on letterboxd.com or read IMDb\'s files.';
+        }
+    }
+
+    chrome.permissions.onAdded.addListener(() => checkAccess());
+    chrome.permissions.onRemoved.addListener(() => checkAccess());
+
+    // Asked from the click itself (Firefox closes the popup while it asks: the banner goes once allowed)
+    accessBanner.addEventListener('click', () => {
+        chrome.permissions.request({ origins: missingOrigins })
+            .then((granted) => { if (granted) checkAccess(); })
+            .catch(() => openOptions('access'));
+    });
+
+    function openOptions(section) {
+        chrome.tabs.create({ url: chrome.runtime.getURL(`options.html${section ? `#${section}` : ''}`) });
+        window.close();
+    }
+    document.getElementById('data-backup').addEventListener('click', () => openOptions('backup'));
 
     // Installed version, and the newer release found by the content script (see checkForUpdate)
     const current = chrome.runtime.getManifest().version;
@@ -89,7 +322,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const footerSize = document.getElementById('data-entry-size');
     const deleteAllButton = document.getElementById('data-delete-all');
 
-    const SETTINGS_KEYS = ['lbc_features', 'lbrnd_sound']; // the switches: kept
+    const SETTINGS_KEYS = ['lbc_features', 'lbrnd_sound', 'lbc_imdb_level', 'lbc_bf_order']; // the switches: kept
     const IMDB_DATABASE = 'lbc-imdb'; // the background's, under IMDb data
     const ITEMS_SHOWN = 60;
     const openCategories = new Set();
@@ -234,8 +467,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const filmMeta = asObject(stored.lbc_film_meta);
         const similar = asObject(stored.lbc_similar);
         const imdbOn = asObject(stored.lbc_features).imdb !== false;
+        const ratingsOnly = stored.lbc_imdb_level === 'ratings';
+        const friends = asObject(stored.lbc_best_friends);
+        const activity = asObject(stored.lbc_bf_activity);
+        const tags = asObject(stored.lbc_watchlist_tags);
         const owned = new Set([...SETTINGS_KEYS, 'lbc_series_progress', 'lbc_episode_pages', 'lbc_runtimes',
-            'lbc_runtimes_missing', 'lbc_recs', 'lbc_film_meta', 'lbc_similar']);
+            'lbc_runtimes_missing', 'lbc_recs', 'lbc_film_meta', 'lbc_similar', 'lbc_best_friends', 'lbc_bf_activity',
+            'lbc_watchlist_tags']);
         const otherKeys = Object.keys(stored).filter(key => !owned.has(key)).sort();
         const localBytes = (key) => encoder.encode(key + leftovers.local[key]).length;
         const leftoverItems = [
@@ -296,6 +534,53 @@ document.addEventListener('DOMContentLoaded', () => {
                             remove: () => editStored('lbc_series_progress', (all) => { delete all[id]; })
                         };
                     })
+            },
+            {
+                id: 'friends',
+                name: 'Best friends',
+                note: 'The members you starred, and their latest films for Letterboxd\'s home page (read again after 20 minutes).',
+                keys: ['lbc_best_friends', 'lbc_bf_activity'],
+                count: plural(Object.keys(friends).length, 'friend'),
+                items: [
+                    ...Object.entries(friends)
+                        .map(([username, raw]) => {
+                            const entry = asObject(raw);
+                            return {
+                                name: entry.n || username,
+                                detail: [`@${username}`, entry.at ? `starred ${formatDate(entry.at)}` : ''].filter(Boolean).join(' · '),
+                                href: `https://letterboxd.com/${encodeURIComponent(username)}/`,
+                                remove: async () => {
+                                    await editStored('lbc_best_friends', (all) => { delete all[username]; });
+                                    await editStored('lbc_bf_activity', (all) => { delete all[username]; });
+                                }
+                            };
+                        })
+                        .sort((a, b) => a.name.localeCompare(b.name)),
+                    ...('lbc_bf_activity' in stored ? [{
+                        name: 'Latest films',
+                        detail: `of ${plural(Object.keys(activity).length, 'member')}, read from their RSS feeds`,
+                        remove: () => removeStored('lbc_bf_activity')
+                    }] : [])
+                ]
+            },
+            {
+                id: 'tags',
+                name: 'Watchlist tags',
+                note: 'Your own tags on films of your watchlist. They stay on this browser: Letterboxd never sees them.',
+                keys: ['lbc_watchlist_tags'],
+                count: plural(Object.keys(tags).length, 'film'),
+                items: Object.entries(tags)
+                    .map(([slug, raw]) => {
+                        const entry = asObject(raw);
+                        const list = Array.isArray(entry.t) ? entry.t : [];
+                        return {
+                            name: `${entry.n || slug}${entry.y ? ` (${entry.y})` : ''}`,
+                            detail: list.join(' · ') || 'no tag',
+                            href: `https://letterboxd.com/film/${encodeURIComponent(slug)}/`,
+                            remove: () => editStored('lbc_watchlist_tags', (all) => { delete all[slug]; })
+                        };
+                    })
+                    .sort((a, b) => a.name.localeCompare(b.name))
             },
             {
                 id: 'episodes',
@@ -361,7 +646,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 id: 'imdb',
                 name: 'IMDb data',
                 note: imdbOn
-                    ? 'Ratings, series and episodes read from IMDb\'s public files (the files themselves aren\'t kept). While IMDb & episodes is on, they are read again when deleted: about 300 MB to download.'
+                    ? `Ratings${ratingsOnly ? '' : ', series and episodes'} read from IMDb's public files (the files themselves aren't kept). While IMDb & episodes is on, they are read again when deleted: about ${ratingsOnly ? '9' : '300'} MB to download. What to keep is chosen under IMDb data, in the main view.`
                     : 'Ratings, series and episodes read from IMDb\'s public files. Deleted whenever IMDb & episodes is switched off.',
                 keys: [],
                 bytes: imdbUsage ? imdbUsage.bytes : 0,
@@ -374,7 +659,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     },
                     imdbUsage.series && {
                         name: 'Series & episodes',
-                        detail: `${plural(imdbUsage.series.count, 'series', 'series')}, ${plural(imdbUsage.series.episodes, 'episode')} · ${formatBytes(imdbUsage.series.blocksBytes)} · ${formatDate(imdbUsage.series.at)} (every month)`
+                        detail: `${plural(imdbUsage.series.count, 'series', 'series')}, ${plural(imdbUsage.series.episodes, 'episode')}${typeof imdbUsage.series.names === 'number' ? ` (${imdbUsage.series.names.toLocaleString('en-US')} titles)` : ''} · ${formatBytes(imdbUsage.series.blocksBytes)} · ${formatDate(imdbUsage.series.at)} (every month)`
                     },
                     imdbUsage.series && {
                         name: 'Episode index & series titles',
@@ -410,6 +695,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (key === 'lbc_username') {
             return { name: 'Your username', detail: `${value} · for the Go to shortcuts, saved again when you visit Letterboxd`, remove };
+        }
+        if (key === 'lbc_access_notice') {
+            return { name: 'IMDb access notice', detail: `closed until ${formatDate(asObject(value).dismissedUntil)}`, remove };
         }
         return { name: key, detail: formatBytes(sizeOfStored(key)), remove };
     }

@@ -58,11 +58,24 @@
             status.textContent = LBCEpisodes.describeProgress(p) || 'Loading the series…';
         });
     } catch (err) {
-        showMessage(`IMDb data unavailable (${err.message}).`, id);
+        if (err.code === 'permission') {
+            showMessage('Your browser doesn\'t let the extension read IMDb\'s files yet.', id);
+            const allow = el('button', 'sp-allow', 'Allow IMDb\'s files');
+            allow.type = 'button';
+            allow.addEventListener('click', async () => {
+                const granted = await chrome.permissions.request({ origins: ['https://datasets.imdbws.com/*'] }).catch(() => false);
+                if (granted) window.location.reload();
+            });
+            status.append(' ', allow);
+        } else if (err.code === 'series-off') {
+            showMessage('Series aren\'t kept: choose what to keep in the extension\'s menu, under IMDb data.', id);
+        } else {
+            showMessage(`IMDb data unavailable (${err.message}).`, id);
+        }
         return;
     }
     if (series.missing) {
-        showMessage('This series isn\'t in the IMDb data kept here (only rated series that aren\'t adult titles are).', id);
+        showMessage('This series isn\'t in the IMDb data kept here: adult titles never are, and series IMDb has no rating for only with All series, under IMDb data in the extension\'s menu.', id);
         return;
     }
 
@@ -121,5 +134,9 @@
     credit.textContent = `Series, episodes and ratings: IMDb public data from ${new Date(series.updatedAt).toLocaleDateString()}, kept on this browser. ${LBCEpisodes.IMDB_CREDIT}`;
 
     // Episodes and progress (episode titles link to Letterboxd, looked up on click)
+    if (!series.episodes.length) {
+        page.appendChild(el('p', 'sp-no-episodes', 'IMDb lists no episodes for this series yet.'));
+        return;
+    }
     LBCEpisodes.mount({ container: page, series, compact: true, origin: LBCEpisodes.LETTERBOXD, lookups: false });
 })();

@@ -1,0 +1,233 @@
+/* ==========================================================================
+   Options page of the extension (sites allowed, back up & restore), in Letterboxd's colours
+   ========================================================================== */
+:root {
+    color-scheme: dark;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    background: #14181c;
+}
+
+body {
+    color: #99aabb;
+    font-family: GraphikWeb, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.op-wrap {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 0 20px;
+}
+
+.op-bar {
+    border-bottom: 1px solid #2c3440;
+}
+
+.op-bar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 62px;
+}
+
+.op-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: #ffffff;
+    font-size: 16px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.op-version {
+    color: #667788;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+}
+
+.op-section {
+    margin: 32px 0;
+    padding: 18px 20px 20px;
+    background: #1b2228;
+    border: 1px solid #2c3440;
+    border-radius: 4px;
+    scroll-margin-top: 20px;
+}
+
+.op-section.is-target {
+    border-color: #00e054;
+}
+
+.op-heading {
+    margin: 0 0 6px;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.075em;
+    text-transform: uppercase;
+}
+
+.op-note {
+    margin: 0 0 14px;
+    color: #8899aa;
+}
+
+.op-sites {
+    margin: 0 0 14px;
+    padding: 0;
+    list-style: none;
+}
+
+.op-site {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 9px 0;
+    border-top: 1px solid #2c3440;
+}
+
+.op-site:last-child {
+    border-bottom: 1px solid #2c3440;
+}
+
+.op-site-name {
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.op-site-why {
+    flex: 1;
+    color: #8899aa;
+    font-size: 12px;
+}
+
+.op-site-state {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.op-site-state.is-ok {
+    color: #00e054;
+}
+
+.op-site-state.is-missing {
+    color: #f5c518;
+}
+
+.op-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+}
+
+.op-row + .op-row {
+    margin-top: 10px;
+}
+
+.op-button {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 14px;
+    background: #2c3440;
+    border: 1px solid #384350;
+    border-radius: 4px;
+    color: #ffffff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.op-button:hover,
+.op-button:focus-within,
+.op-button:focus-visible {
+    border-color: #00e054;
+}
+
+.op-button.is-primary {
+    background: #00a32a;
+    border-color: #00a32a;
+}
+
+.op-button.is-primary:hover,
+.op-button.is-primary:focus-visible {
+    background: #00c030;
+    border-color: #00c030;
+}
+
+.op-button[hidden] {
+    display: none;
+}
+
+.op-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* The file input sits inside its button */
+.op-file {
+    position: relative;
+    overflow: hidden;
+}
+
+.op-file input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.op-summary {
+    color: #8899aa;
+    font-size: 12px;
+}
+
+.op-preview {
+    margin-top: 14px;
+    padding: 12px 14px;
+    background: #14181c;
+    border: 1px solid #384350;
+    border-radius: 4px;
+}
+
+.op-preview p {
+    margin: 0 0 10px;
+    color: #ccd7e0;
+}
+
+.op-result {
+    margin: 10px 0 0;
+    color: #00e054;
+    font-weight: 600;
+}
+
+.op-row > .op-result {
+    margin: 0;
+}
+
+.op-result.is-error {
+    color: #ff8a65;
+}
+
+.op-result:empty {
+    display: none;
+}
+
+.op-footer {
+    padding-bottom: 32px;
+    color: #556677;
+    font-size: 11px;
+}

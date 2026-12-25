@@ -10,6 +10,9 @@
  *   genres, its episodes (ID, season, number; past 500 episodes, only the rated ones) and the names of
  *   its rated episodes
  * - the titles of those series in one compressed block, for searching
+ * How much of it is kept is chosen in the popup (LEVELS): the ratings alone, series without episode
+ * names, the above (the default), every episode of rated series with its name, and the same two with
+ * the series IMDb has no rating for.
  * title.ratings is read again every week, title.basics and title.episode every month. The previous base
  * keeps answering until the new one is complete.
  * Information courtesy of IMDb (https://www.imdb.com). Used with permission.
@@ -17,6 +20,7 @@
 'use strict';
 
 const IMDB_DATASETS = 'https://datasets.imdbws.com/';
+const IMDB_ORIGINS = [IMDB_DATASETS + '*'];
 const RATINGS_FILE = 'title.ratings.tsv.gz';
 const BASICS_FILE = 'title.basics.tsv.gz';
 const EPISODES_FILE = 'title.episode.tsv.gz';
@@ -26,6 +30,18 @@ const RETRY_AFTER_MS = 6 * 3600000; // an update in the background that didn't f
 const DATA_VERSION = 2;
 const EPISODE_CAP = 500; // longer series (talk shows, dailies…) keep only their rated episodes
 const BLOCK_BATCH = 2000; // series blocks written per IndexedDB transaction
+// What the popup lets you keep. unrated: the series without a rating too; names: which episodes keep
+// their name; cap: past this many episodes, a series keeps only its rated ones
+const LEVEL_KEY = 'lbc_imdb_level';
+const DEFAULT_LEVEL = 'default';
+const LEVELS = {
+    ratings: { series: false },
+    series: { series: true, unrated: false, names: 'none', cap: EPISODE_CAP },
+    default: { series: true, unrated: false, names: 'rated', cap: EPISODE_CAP },
+    allSeries: { series: true, unrated: true, names: 'rated', cap: EPISODE_CAP },
+    full: { series: true, unrated: false, names: 'all', cap: Infinity },
+    everything: { series: true, unrated: true, names: 'all', cap: Infinity }
+};
 const NO_SEASON = 0xFFFF; // "\N" in the files
 const NO_NUMBER = 0xFFFFFFFF;
 // IMDb's placeholder names ("Episode #1.3"), which say nothing the season and number don't
@@ -151,26 +167,36 @@ class Column {
     }
 }
 
-// Texts kept as UTF-8 bytes: a substring of the decoded file would keep its whole chunk in memory
+/**
+ * Texts kept as UTF-8 bytes (a substring of the decoded file would keep its whole chunk in memory), in
+ * 4 MB chunks that are never copied: the names of every episode take about 100 MB. Each text sits in
+ * one chunk; ends[i] = chunk * TEXT_CHUNK + where text i ends in it.
+ */
+const TEXT_CHUNK = 1 << 22;
+
 class TextColumn {
-    constructor(size) {
-        this.bytes = new Uint8Array(size);
-        this.used = 0;
+    constructor() {
+        this.chunks = [new Uint8Array(TEXT_CHUNK)];
+        this.at = 0; // in the last chunk
         this.ends = new Column(Uint32Array, 1 << 16);
     }
     push(text) {
-        const room = text.length * 3;
-        if (this.bytes.length - this.used < room) {
-            let size = this.bytes.length * 2;
-            while (size - this.used < room) size *= 2;
-            this.bytes = grow(this.bytes, size);
+        if (text.length * 3 > TEXT_CHUNK) text = text.slice(0, TEXT_CHUNK / 3); // never in IMDb's titles
+        if (TEXT_CHUNK - this.at < text.length * 3) {
+            this.chunks.push(new Uint8Array(TEXT_CHUNK));
+            this.at = 0;
         }
-        this.used += encoder.encodeInto(text, this.bytes.subarray(this.used)).written;
-        this.ends.push(this.used);
+        this.at += encoder.encodeInto(text, this.chunks[this.chunks.length - 1].subarray(this.at)).written;
+        this.ends.push((this.chunks.length - 1) * TEXT_CHUNK + this.at);
     }
     get(i) {
         const ends = this.ends.a;
-        return decoder.decode(this.bytes.subarray(i ? ends[i - 1] : 0, ends[i]));
+        const end = ends[i];
+        const previous = i ? ends[i - 1] : 0;
+        if (end === previous) return '';
+        const chunk = Math.floor((end - 1) / TEXT_CHUNK);
+        const base = chunk * TEXT_CHUNK; // a text that opened a chunk starts there, not at the previous end
+        return decoder.decode(this.chunks[chunk].subarray(Math.max(previous, base) - base, end - base));
     }
 }
 
@@ -210,8 +236,30 @@ function counted(stream, phase, total) {
     }));
 }
 
+// An error the pages tell apart: 'permission' (IMDb's site not allowed), 'series-off' (not kept)
+const codedError = (code, message) => Object.assign(new Error(message), { code });
+const permissionError = () => codedError('permission', 'Letterboxd Companion isn\'t allowed to read IMDb\'s files (datasets.imdbws.com)');
+
+/**
+ * Whether the browser lets the extension read IMDb's files. Firefox asks for sites separately and
+ * doesn't ask again when an update adds one; Chrome lets people withdraw a site.
+ */
+async function hasImdbAccess() {
+    try {
+        return await chrome.permissions.contains({ origins: IMDB_ORIGINS });
+    } catch (e) {
+        return true; // no permissions API here: the download will tell
+    }
+}
+
 async function download(file, phase, signal) {
-    const res = await fetch(IMDB_DATASETS + file, { cache: 'no-store', signal });
+    let res;
+    try {
+        res = await fetch(IMDB_DATASETS + file, { cache: 'no-store', signal });
+    } catch (err) {
+        if (!signal.aborted && !(await hasImdbAccess())) throw permissionError();
+        throw err;
+    }
     if (!res.ok || !res.body) throw new Error(`IMDb ${file}: HTTP ${res.status}`);
     return counted(res.body, phase, Number(res.headers.get('content-length')) || 0);
 }
@@ -297,14 +345,15 @@ async function readRatings(signal) {
 }
 
 /**
- * title.basics -> rated series that aren't adult titles ("title \t original or '' \t start \t end \t genres"),
- * and the names of rated episodes (placeholders left out)
+ * title.basics -> series that aren't adult titles ("title \t original or '' \t start \t end \t genres"):
+ * the rated ones, or all of them (unrated); and the names of the episodes in wantedNames (sorted; null:
+ * every episode), placeholders left out
  */
-async function readTitles(ratingIds, signal) {
+async function readTitles(ratingIds, unrated, wantedNames, signal) {
     const seriesIds = new Column(Int32Array, 1 << 18);
-    const seriesInfo = new TextColumn(1 << 23);
+    const seriesInfo = new TextColumn();
     const nameIds = new Column(Int32Array, 1 << 20);
-    const names = new TextColumn(1 << 24);
+    const names = new TextColumn();
     await forEachLine(await download(BASICS_FILE, 'download-titles', signal), (t, s, e) => {
         const t1 = t.indexOf('\t', s);
         if (t1 < 0 || t.charCodeAt(t1 + 1) !== 116 || t.charCodeAt(t1 + 2) !== 118) return; // not "tv…"
@@ -313,7 +362,7 @@ async function readTitles(ratingIds, signal) {
         else if (t.startsWith('tvSeries\t', t1 + 1) || t.startsWith('tvMiniSeries\t', t1 + 1)) series = true;
         else return;
         const id = digitsAt(t, s + 2, t1);
-        if (indexOfSorted(ratingIds, id) < 0) return;
+        if (series ? !unrated && indexOfSorted(ratingIds, id) < 0 : wantedNames && indexOfSorted(wantedNames, id) < 0) return;
         const t2 = t.indexOf('\t', t1 + 1);
         const t3 = t.indexOf('\t', t2 + 1);
         const t4 = t.indexOf('\t', t3 + 1);
@@ -346,63 +395,116 @@ async function readTitles(ratingIds, signal) {
 }
 
 /**
- * title.episode -> the episodes of those series, grouped by series (starts[p]..starts[p + 1]),
- * and rated episode -> series sorted by episode
+ * title.episode -> the episodes of rated titles, or of every title (unrated), grouped by parent:
+ * starts[q]..starts[q + 1] for the parent parents[q] (which title.basics then tells to be a series or
+ * not). Past cap episodes, a parent keeps only its rated ones.
  */
-async function readEpisodes(seriesIds, ratingIds, signal) {
-    const total = new Uint32Array(seriesIds.length); // every episode of the series, kept or not
-    const ep = new Column(Int32Array, 6000000);
-    const owner = new Column(Uint32Array, 6000000); // the series' index
-    const season = new Column(Uint16Array, 6000000);
-    const number = new Column(Uint32Array, 6000000);
-    const rated = new Column(Uint8Array, 6000000);
+async function readEpisodes(ratingIds, { unrated, cap }, signal) {
+    // Rated parents are numbered by their place in ratingIds; every parent, as it comes (sorted after)
+    const numbered = unrated ? new Map() : null;
+    let total = new Uint32Array(unrated ? 1 << 18 : ratingIds.length); // every episode of the parent, kept or not
+    let ep = new Column(Int32Array, 6000000);
+    let owner = new Column(Uint32Array, 6000000); // the parent's number (q)
+    let season = new Column(Uint16Array, 6000000);
+    let number = new Column(Uint32Array, 6000000);
+    let rated = new Column(Uint8Array, 6000000);
     await forEachLine(await download(EPISODES_FILE, 'download-episodes', signal), (t, s, e) => {
         const t1 = t.indexOf('\t', s);
         const t2 = t.indexOf('\t', t1 + 1);
         const t3 = t.indexOf('\t', t2 + 1);
         if (t1 < 0 || t2 < 0 || t3 < 0 || t3 > e) return;
-        const p = indexOfSorted(seriesIds, digitsAt(t, t1 + 3, t2));
-        if (p < 0) return;
+        const parent = digitsAt(t, t1 + 3, t2);
+        let q;
+        if (numbered) {
+            q = numbered.get(parent);
+            if (q === undefined) {
+                q = numbered.size;
+                numbered.set(parent, q);
+                if (q === total.length) total = grow(total, q * 2);
+            }
+        } else {
+            q = indexOfSorted(ratingIds, parent);
+            if (q < 0) return;
+        }
         const id = digitsAt(t, s + 2, t1);
         const isRated = indexOfSorted(ratingIds, id) >= 0;
-        if (++total[p] > EPISODE_CAP && !isRated) return; // past the cap only rated episodes are kept
+        if (++total[q] > cap && !isRated) return; // past the cap only rated episodes are kept
         ep.push(id);
-        owner.push(p);
+        owner.push(q);
         season.push(t.charCodeAt(t2 + 1) === 92 ? NO_SEASON : Math.min(digitsAt(t, t2 + 1, t3), NO_SEASON - 1));
         number.push(t.charCodeAt(t3 + 1) === 92 ? NO_NUMBER : digitsAt(t, t3 + 1, e));
         rated.push(isRated ? 1 : 0);
     });
 
-    // A series past the cap also drops the unrated episodes read before it got there
-    const keep = (i) => rated.a[i] === 1 || total[owner.a[i]] <= EPISODE_CAP;
-    const starts = new Uint32Array(seriesIds.length + 1);
-    let ratedCount = 0;
+    // Every parent: sorted by ID, its counts and its episodes' owners renumbered to match
+    let parentIds = ratingIds;
+    if (numbered) {
+        const ids = Int32Array.from(numbered.keys());
+        const order = sortedOrder(ids, ids.length);
+        const rank = new Uint32Array(ids.length);
+        for (let k = 0; k < order.length; k++) rank[order[k]] = k;
+        for (let i = 0; i < owner.n; i++) owner.a[i] = rank[owner.a[i]];
+        parentIds = permute(ids, order);
+        total = permute(total, order);
+    }
+    const parents = parentIds.length;
+
+    // A parent past the cap also drops the unrated episodes read before it got there
+    const keep = (i) => rated.a[i] === 1 || total[owner.a[i]] <= cap;
+    const starts = new Uint32Array(parents + 1);
     for (let i = 0; i < ep.n; i++) {
         if (keep(i)) starts[owner.a[i] + 1]++;
-        if (rated.a[i]) ratedCount++;
     }
-    for (let p = 0; p < seriesIds.length; p++) starts[p + 1] += starts[p];
-    const kept = starts[seriesIds.length];
-    const ids = new Int32Array(kept);
-    const seasons = new Uint16Array(kept);
-    const numbers = new Uint32Array(kept);
-    const fill = starts.slice(0, seriesIds.length);
-    const mapEpisodes = new Int32Array(ratedCount);
-    const mapSeries = new Int32Array(ratedCount);
-    let m = 0;
+    for (let q = 0; q < parents; q++) starts[q + 1] += starts[q];
+    const kept = starts[parents];
+    const out = {
+        parents: parentIds,
+        starts,
+        ids: new Int32Array(kept),
+        seasons: new Uint16Array(kept),
+        numbers: new Uint32Array(kept),
+        rated: new Uint8Array(kept)
+    };
+    const fill = starts.slice(0, parents);
     for (let i = 0; i < ep.n; i++) {
-        if (rated.a[i]) {
-            mapEpisodes[m] = ep.a[i];
-            mapSeries[m++] = seriesIds[owner.a[i]];
-        }
         if (!keep(i)) continue;
         const j = fill[owner.a[i]]++;
-        ids[j] = ep.a[i];
-        seasons[j] = season.a[i];
-        numbers[j] = number.a[i];
+        out.ids[j] = ep.a[i];
+        out.seasons[j] = season.a[i];
+        out.numbers[j] = number.a[i];
+        out.rated[j] = rated.a[i];
     }
-    const order = sortedOrder(mapEpisodes, ratedCount);
-    return { starts, ids, seasons, numbers, episodeIds: permute(mapEpisodes, order), episodeSeries: permute(mapSeries, order) };
+    ep = owner = season = number = rated = null; // freed before title.basics is read
+    return out;
+}
+
+// The episodes whose name is kept, sorted: none, the rated ones, or all of them (null when every
+// parent's episodes were read: all of title.basics' episodes then)
+function wantedNames(eps, { names, unrated }) {
+    if (names === 'none') return new Int32Array(0);
+    if (names === 'all' && unrated) return null;
+    const ids = new Column(Int32Array, 1 << 20);
+    for (let i = 0; i < eps.ids.length; i++) {
+        if (names === 'all' || eps.rated[i]) ids.push(eps.ids[i]);
+    }
+    return ids.a.slice(0, ids.n).sort();
+}
+
+// Rated episode -> its series, sorted by episode, for the series kept (adult titles and non-series left out)
+function episodeMap(seriesIds, eps) {
+    const episodes = new Column(Int32Array, 1 << 20);
+    const series = new Column(Int32Array, 1 << 20);
+    for (const id of seriesIds) {
+        const q = indexOfSorted(eps.parents, id);
+        if (q < 0) continue; // a series without episodes
+        for (let i = eps.starts[q]; i < eps.starts[q + 1]; i++) {
+            if (!eps.rated[i]) continue;
+            episodes.push(eps.ids[i]);
+            series.push(id);
+        }
+    }
+    const order = sortedOrder(episodes.a, episodes.n);
+    return { episodeIds: permute(episodes.a, order), episodeSeries: permute(series.a, order) };
 }
 
 /* --------------------------------------------------------------------------
@@ -418,12 +520,14 @@ async function writeBlocks(gen, titles, eps, stillWanted) {
     const { seriesIds } = titles;
     const n = seriesIds.length;
     progress = { phase: 'build', loaded: 0, total: n };
-    const sizes = { blocks: 0, episodes: eps.ids.length, names: 0 };
+    const sizes = { blocks: 0, episodes: 0, names: 0 };
     let batch = [];
     const order = [];
     for (let p = 0; p < n; p++) {
         order.length = 0;
-        for (let i = eps.starts[p]; i < eps.starts[p + 1]; i++) order.push(i);
+        const q = indexOfSorted(eps.parents, seriesIds[p]); // -1: a series without episodes
+        if (q >= 0) for (let i = eps.starts[q]; i < eps.starts[q + 1]; i++) order.push(i);
+        sizes.episodes += order.length;
         order.sort((a, b) => (seasonRank(eps.seasons[a]) - seasonRank(eps.seasons[b]))
             || (eps.numbers[a] - eps.numbers[b]) || (eps.ids[a] - eps.ids[b]));
         let text = titles.seriesInfo.get(titles.seriesOrder[p]);
@@ -468,20 +572,33 @@ function titlesText(titles) {
    -------------------------------------------------------------------------- */
 
 let ratings = null; // { at, ids, values, votes }
-let index = null; // { at, gen, seriesIds, episodeIds, episodeSeries, sizes }
+let index = null; // { at, gen, level, seriesIds, episodeIds, episodeSeries, sizes }
 let legacyIndex = null; // version 1.7's index: whether a title is a series or an episode, until the new base is ready
 let titles = null; // the search block, decoded once per worker life
+let level = DEFAULT_LEVEL; // what the popup asks to keep (LEVELS)
 let loading = null;
 let loaded = false;
-let build = null; // { full, ratingsReady, done, abort }
+let build = null; // { full, level, ratingsReady, done, abort }
 let tryAt = null; // start of the last build, kept in IndexedDB
 let generation = 0; // bumped when the data is deleted: a build under way then stores nothing
+
+const levelOf = (value) => (Object.prototype.hasOwnProperty.call(LEVELS, value) ? value : DEFAULT_LEVEL);
+const wantsSeries = () => LEVELS[level].series;
+// Bases built before levels existed were built as the default one
+const indexLevel = () => (index ? levelOf(index.level) : null);
+
+async function readLevel() {
+    try {
+        const res = await chrome.storage.local.get(LEVEL_KEY);
+        level = levelOf(res && res[LEVEL_KEY]);
+    } catch (e) {}
+}
 
 function loadStored() {
     if (loaded) return Promise.resolve();
     if (!loading) {
         loading = (async () => {
-            const [storedRatings, storedIndex] = await Promise.all([dbGet('ratingsTable'), dbGet('seriesIndex')]);
+            const [storedRatings, storedIndex] = await Promise.all([dbGet('ratingsTable'), dbGet('seriesIndex'), readLevel()]);
             if (storedRatings && storedRatings.version === DATA_VERSION) ratings = storedRatings;
             if (storedIndex && storedIndex.version === DATA_VERSION) index = storedIndex;
             if (!index) {
@@ -508,15 +625,19 @@ function keepAwake() {
 }
 
 /**
- * Downloads and reads the files. full = false: ratings only (the weekly update).
+ * Downloads and reads the files. full = false: ratings only (the weekly update, or the "ratings" level).
  * ratingsReady resolves as soon as the ratings are usable, done once everything is stored.
  */
 function startBuild(full) {
     if (build) return build;
     const gen = generation;
+    const buildLevel = level;
+    const wanted = LEVELS[buildLevel];
+    const withSeries = full && wanted.series;
     const abort = new AbortController();
     const stillWanted = () => {
         if (gen !== generation) throw new Error('IMDb data deleted');
+        if (abort.signal.aborted) throw new Error('IMDb update stopped');
     };
     let ratingsDone;
     const ratingsReady = new Promise((resolve, reject) => { ratingsDone = { resolve, reject }; });
@@ -525,6 +646,7 @@ function startBuild(full) {
 
     const done = (async () => {
         try {
+            if (!(await hasImdbAccess())) throw permissionError(); // not counted as a try
             const now = Date.now();
             tryAt = now;
             await dbPut('tryAt', now);
@@ -534,12 +656,13 @@ function startBuild(full) {
             stillWanted();
             ratings = table;
             ratingsDone.resolve();
-            if (!full) return;
+            if (!withSeries) return;
 
-            const titleData = await readTitles(table.ids, abort.signal);
+            const eps = await readEpisodes(table.ids, wanted, abort.signal);
             stillWanted();
-            const eps = await readEpisodes(titleData.seriesIds, table.ids, abort.signal);
+            const titleData = await readTitles(table.ids, wanted.unrated, wantedNames(eps, wanted), abort.signal);
             stillWanted();
+            const map = episodeMap(titleData.seriesIds, eps);
             const inUse = index ? index.gen : 0;
             const nextGen = inUse + 1;
             await deleteBlocksExcept(inUse); // left by a build that didn't finish
@@ -549,8 +672,8 @@ function startBuild(full) {
             sizes.series = titleData.seriesIds.length;
             stillWanted();
             const next = {
-                version: DATA_VERSION, at: now, gen: nextGen, sizes,
-                seriesIds: titleData.seriesIds, episodeIds: eps.episodeIds, episodeSeries: eps.episodeSeries
+                version: DATA_VERSION, at: now, gen: nextGen, level: buildLevel, sizes,
+                seriesIds: titleData.seriesIds, episodeIds: map.episodeIds, episodeSeries: map.episodeSeries
             };
             await dbRun('kv', 'readwrite', store => {
                 store.put(next, 'seriesIndex');
@@ -573,15 +696,18 @@ function startBuild(full) {
             progress = { phase: 'idle', loaded: 0, total: 0 };
         }
     })();
-    build = { full, ratingsReady, done, abort };
+    build = { full: withSeries, level: buildLevel, ratingsReady, done, abort };
     return build;
 }
+
+// Series data of another level than the one asked: none for "ratings", a new base for the others
+const seriesMismatch = () => (wantsSeries() ? !index || indexLevel() !== level : !!(index || legacyIndex));
 
 // Updates in the background: series once a month, ratings once a week (a failed try waits a few hours)
 async function scheduleRefresh() {
     if (build) return;
     const now = Date.now();
-    const seriesStale = !index || now - index.at > SERIES_MAX_AGE_MS;
+    const seriesStale = wantsSeries() && (!index || now - index.at > SERIES_MAX_AGE_MS || indexLevel() !== level);
     const ratingsStale = !ratings || now - ratings.at > RATINGS_MAX_AGE_MS;
     if (!seriesStale && !ratingsStale) return;
     if (tryAt === null) tryAt = (await dbGet('tryAt').catch(() => 0)) || 0;
@@ -589,15 +715,56 @@ async function scheduleRefresh() {
     startBuild(seriesStale).done.catch(() => {});
 }
 
+// Series data deleted: the "ratings" level keeps the ratings only
+async function dropSeries() {
+    index = null;
+    titles = null;
+    legacyIndex = null;
+    await dbRun('kv', 'readwrite', store => {
+        store.delete('seriesIndex');
+        store.delete('seriesTitles');
+        return null;
+    });
+    await dbRun('blocks', 'readwrite', store => { store.clear(); return null; });
+    await deleteOldFormat();
+    if (ratings && ratings.legacy) ratings = null; // version 1.7's ratings went with its index
+}
+
+/**
+ * The popup changed what to keep: "ratings" deletes the series at once; any other choice, bigger or
+ * smaller, downloads the files again and builds its own base (unless IMDb & episodes is switched off).
+ * The base in use answers until the new one is in, then goes.
+ */
+async function applyLevel() {
+    await loadStored();
+    await readLevel();
+    if (build && build.full && build.level !== level) {
+        const running = build;
+        running.abort.abort();
+        await running.done.catch(() => {});
+    }
+    if (!seriesMismatch()) return;
+    if (!wantsSeries()) {
+        await dropSeries();
+        return;
+    }
+    if (build && build.full) return; // already building this level
+    const stored = await chrome.storage.local.get('lbc_features').catch(() => ({}));
+    if (stored && stored.lbc_features && stored.lbc_features.imdb === false) return;
+    if (build) await build.done.catch(() => {}); // a ratings update finishing first
+    if (!build && seriesMismatch()) startBuild(true).done.catch(() => {});
+}
+
 async function ensureRatings() {
     await loadStored();
-    if (!ratings) await startBuild(true).ratingsReady;
+    if (!ratings) await startBuild(wantsSeries()).ratingsReady;
     scheduleRefresh().catch(() => {});
     return ratings;
 }
 
 async function ensureIndex() {
     await loadStored();
+    if (!wantsSeries()) throw codedError('series-off', 'IMDb series aren\'t kept: choose them in the extension\'s menu, under IMDb data');
     while (!index) {
         const running = startBuild(true);
         await running.done;
@@ -615,9 +782,11 @@ function ratingOf(id) {
 /**
  * A film page's title: rating, and whether it is a series or an episode (with its series).
  * Before the series are indexed (first download), kind is null and indexing true; wait = true waits for them.
+ * With the ratings alone (the "ratings" level), kind is null and seriesOff true.
  */
 async function titleInfo(id, wait) {
     await ensureRatings();
+    if (!wantsSeries()) return { id, kind: null, seriesOff: true, updatedAt: ratings.at, ...ratingOf(id) };
     if (!index && wait) await ensureIndex();
     const info = { id, kind: 'title', updatedAt: ratings.at, ...ratingOf(id) };
     const seriesIds = index ? index.seriesIds : legacyIndex && legacyIndex.parents;
@@ -758,7 +927,9 @@ async function dataUsage() {
         blocksBytes: index.sizes.blocks,
         tableBytes: index.seriesIds.byteLength + index.episodeIds.byteLength + index.episodeSeries.byteLength,
         rated: index.episodeIds.length,
-        titlesBytes: index.sizes.titles
+        names: index.sizes.names,
+        titlesBytes: index.sizes.titles,
+        level: indexLevel()
     } : null;
     // Version 1.7's files, until the new base replaces them
     let legacy = null;
@@ -778,8 +949,13 @@ async function dataUsage() {
         ratings: ratingsInfo,
         series: seriesInfo,
         legacy,
+        level,
+        builtLevel: indexLevel(),
+        access: await hasImdbAccess(),
         building: !!build,
-        buildingFull: !!(build && build.full)
+        buildingFull: !!(build && build.full),
+        buildingLevel: build ? build.level : null,
+        progress
     };
 }
 
@@ -796,20 +972,38 @@ function checkId(value) {
 const handlers = {
     'imdb:status': async () => {
         await loadStored().catch(() => {});
-        return { progress, ready: !!index, ratingsAt: ratings ? ratings.at : null, seriesAt: index ? index.at : null, building: !!build };
+        return {
+            progress, ready: !!index, ratingsAt: ratings ? ratings.at : null, seriesAt: index ? index.at : null,
+            building: !!build, level, access: await hasImdbAccess()
+        };
     },
+    'imdb:access': async () => ({ access: await hasImdbAccess() }),
     'imdb:title': (msg) => titleInfo(checkId(msg.id), !!msg.wait),
     'imdb:series': (msg) => seriesDetails(checkId(msg.id)),
     'imdb:search': async (msg) => ({
         results: await searchSeries(String(msg.query || '').slice(0, 200), Math.min(Math.max(Number(msg.limit) || 20, 1), 100))
     }),
-    'imdb:refresh': () => startBuild(true).done.then(() => ({ ratingsAt: ratings.at, seriesAt: index.at })),
+    'imdb:refresh': async () => {
+        await loadStored();
+        await startBuild(true).done;
+        return { ratingsAt: ratings ? ratings.at : null, seriesAt: index ? index.at : null };
+    },
     'imdb:usage': () => dataUsage(),
     // An episode's IMDb page in a new tab beside the asking one (after a lookup, a page can't open one itself)
     'open:imdb': async (msg, sender) => {
         const tab = sender && sender.tab;
         await chrome.tabs.create({
             url: `https://www.imdb.com/title/${tconst(checkId(msg.id))}/`,
+            ...(tab ? { windowId: tab.windowId, index: tab.index + 1, openerTabId: tab.id } : {})
+        });
+        return {};
+    },
+    // The extension's options page (a section of it) in a new tab: pages can't open it themselves
+    'open:options': async (msg, sender) => {
+        const tab = sender && sender.tab;
+        const section = /^[a-z-]{1,20}$/.test(String(msg.section || '')) ? `#${msg.section}` : '';
+        await chrome.tabs.create({
+            url: chrome.runtime.getURL(`options.html${section}`),
             ...(tab ? { windowId: tab.windowId, index: tab.index + 1, openerTabId: tab.id } : {})
         });
         return {};
@@ -836,8 +1030,23 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
             .then(() => handler(msg, sender))
             .then(
                 (result) => sendResponse({ ok: true, ...result }),
-                (err) => sendResponse({ ok: false, error: String((err && err.message) || err) })
+                (err) => sendResponse({ ok: false, error: String((err && err.message) || err), code: (err && err.code) || null })
             );
         return true; // answered asynchronously
+    });
+}
+
+// What to keep, changed in the popup (or by a restored backup)
+if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes[LEVEL_KEY]) applyLevel().catch(() => {});
+    });
+}
+
+// IMDb's site allowed: the next update needn't wait for the retry delay of a failed one
+if (typeof chrome !== 'undefined' && chrome.permissions && chrome.permissions.onAdded) {
+    chrome.permissions.onAdded.addListener(() => {
+        tryAt = 0;
+        dbPut('tryAt', 0).catch(() => {});
     });
 }

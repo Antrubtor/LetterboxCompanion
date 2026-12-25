@@ -6,7 +6,7 @@
 }
 
 body {
-    width: 360px;
+    width: 380px; /* room for the names of the switches and their ⓘ */
     background-color: #14181c;
     color: #99aabb;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -110,9 +110,9 @@ body {
 
 .setting-grid .setting-item,
 .setting-grid .setting-item + .setting-item {
-    gap: 6px;
+    gap: 4px;
     margin-top: 0;
-    padding: 6px 0;
+    padding: 5.5px 0; /* the popup can't be taller than 600 px */
     border-top: 1px solid #242c34;
 }
 
@@ -151,6 +151,103 @@ body {
 .setting-hint {
     font-size: 10px;
     color: #667788;
+}
+
+/* What a setting does: the ⓘ next to its name, and the text it shows (popup.js) */
+.tip-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    align-self: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    margin: 0 auto 0 -1px; /* next to the name, the switch or the note on the right */
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: #667788;
+    cursor: help;
+}
+
+.tip-btn::before {
+    content: "";
+    width: 12px;
+    height: 12px;
+    background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='none' stroke='black' stroke-width='1.5'/%3E%3Crect x='7.2' y='6.7' width='1.6' height='5.2' rx='.8'/%3E%3Ccircle cx='8' cy='4.6' r='1'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='none' stroke='black' stroke-width='1.5'/%3E%3Crect x='7.2' y='6.7' width='1.6' height='5.2' rx='.8'/%3E%3Ccircle cx='8' cy='4.6' r='1'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.level-head .tip-btn {
+    margin: -1px auto -1px -4px; /* the line keeps its height */
+}
+
+.setting-grid .switch {
+    flex: none;
+}
+
+.tip-btn:hover,
+.tip-btn[aria-describedby] {
+    color: #00e054;
+}
+
+.tip-btn:focus {
+    outline: none;
+}
+
+.tip-btn:focus-visible {
+    box-shadow: 0 0 0 1px #00e054;
+}
+
+.tip {
+    position: fixed;
+    z-index: 20;
+    max-width: 240px;
+    padding: 7px 9px;
+    border: 1px solid #456677;
+    border-radius: 4px;
+    background: #2c3440;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+    color: #dde6ee;
+    font-size: 11px;
+    line-height: 1.45;
+    animation: tip-in 0.12s ease-out;
+}
+
+/* The arrow, pointing at the ⓘ */
+.tip::before {
+    content: "";
+    position: absolute;
+    top: -5px;
+    left: calc(var(--arrow-x, 50%) - 4px);
+    width: 8px;
+    height: 8px;
+    border-top: 1px solid #456677;
+    border-left: 1px solid #456677;
+    background: #2c3440;
+    transform: rotate(45deg);
+}
+
+.tip.is-above::before {
+    top: auto;
+    bottom: -5px;
+    border: 0;
+    border-right: 1px solid #456677;
+    border-bottom: 1px solid #456677;
+}
+
+@keyframes tip-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tip {
+        animation: none;
+    }
 }
 
 /* Switch Toggle */
@@ -349,6 +446,182 @@ input:checked + .slider:before {
     color: #00e054;
 }
 
+/* IMDb's site not allowed by the browser (Firefox doesn't ask for a site an update adds) */
+.access-banner {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 8px;
+    width: 100%;
+    padding: 9px 12px;
+    background: #1e252b;
+    border: 1px solid #2c3440;
+    border-left: 3px solid #f5c518;
+    border-radius: 3px;
+    font: inherit;
+    font-size: 12px;
+    color: #99aabb;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+}
+
+.access-banner[hidden] {
+    display: none;
+}
+
+.access-banner strong {
+    color: #ffffff;
+}
+
+.access-banner span:not(.access-banner-action) {
+    grid-column: 1;
+    font-size: 11px;
+}
+
+.access-banner-action {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    color: #f5c518;
+    font-weight: 700;
+}
+
+.access-banner:hover,
+.access-banner:focus-visible {
+    border-color: #f5c518;
+}
+
+/* What IMDb data to keep: a row across the switches' grid, its download size under it */
+.setting-grid .setting-wide {
+    grid-column: 1 / -1;
+}
+
+/* IMDb data: the note on the label's line, the choice on the whole width under them */
+.setting-grid .level-item {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.level-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    line-height: 1.15;
+}
+
+.level-head .setting-label {
+    flex: none; /* the note shortens, not the label */
+}
+
+.level-select {
+    width: 100%;
+    min-width: 0;
+    padding: 2px 6px;
+    background: #2c3440;
+    border: 1px solid #384350;
+    border-radius: 3px;
+    color: #ffffff;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.level-select:focus-visible {
+    outline: 1px solid #00e054;
+    outline-offset: 1px;
+}
+
+/* Best friends' order: two choices side by side, the chosen one lit like a switch that's on */
+.choice {
+    display: inline-flex;
+    flex: none;
+    padding: 2px;
+    border-radius: 10px;
+    background: #2c3440;
+}
+
+.choice label {
+    position: relative;
+    display: block;
+}
+
+.choice input {
+    position: absolute;
+    width: 0;
+    height: 0;
+    opacity: 0;
+}
+
+.choice span {
+    display: block;
+    padding: 0 6px;
+    border-radius: 8px;
+    color: #8899aa;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+.choice span:hover {
+    color: #ccd7e0;
+}
+
+.choice input:checked + span {
+    background: #00b040;
+    color: #ffffff;
+}
+
+.choice input:focus-visible + span {
+    box-shadow: 0 0 0 1px #00e054;
+}
+
+/* The order while Best friends is off */
+.setting-item.is-off .setting-label {
+    color: #667788;
+}
+
+.setting-item.is-off .choice {
+    opacity: 0.4;
+}
+
+.choice input:disabled + span {
+    color: #8899aa;
+    cursor: default;
+}
+
+.choice input:disabled:checked + span {
+    color: #ffffff;
+}
+
+.level-select:disabled {
+    color: #667788;
+    cursor: default;
+}
+
+.level-select option {
+    background: #1e252b;
+    color: #ffffff;
+}
+
+.level-note {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 10px;
+    color: #667788;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.level-note.is-busy {
+    color: #00e054;
+}
+
 /* --------------------------------------------------------------------------
    Local data view
    -------------------------------------------------------------------------- */
@@ -403,6 +676,33 @@ input:checked + .slider:before {
 }
 
 /* Deleting asks for a second click: the button turns orange in between */
+.data-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.data-actions > button {
+    flex: 1;
+}
+
+.data-backup {
+    padding: 7px 10px;
+    background: #2c3440;
+    border: 1px solid #384350;
+    border-radius: 3px;
+    font: inherit;
+    font-weight: 600;
+    color: #ffffff;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.data-backup:hover,
+.data-backup:focus-visible {
+    border-color: #00e054;
+    color: #00e054;
+}
+
 .data-delete-all {
     padding: 7px 10px;
     background: none;

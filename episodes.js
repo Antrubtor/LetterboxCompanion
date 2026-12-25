@@ -107,7 +107,10 @@ var LBCEpisodes = (() => {
                 chrome.runtime.sendMessage(message, (response) => {
                     const err = chrome.runtime.lastError;
                     if (err) return reject(new Error(err.message));
-                    if (!response || !response.ok) return reject(new Error((response && response.error) || 'No answer from the extension'));
+                    if (!response || !response.ok) {
+                        // code: 'permission' (IMDb's site not allowed) or 'series-off' (series not kept)
+                        return reject(Object.assign(new Error((response && response.error) || 'No answer from the extension'), { code: (response && response.code) || null }));
+                    }
                     resolve(response);
                 });
             } catch (e) {

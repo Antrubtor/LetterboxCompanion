@@ -776,6 +776,17 @@
                 }
             }
 
+            // Your own watchlist with one of your tags shown: a film of that tag
+            const tag = tagFilter;
+            if (movies.length > 0 && tag && enabledFeatures.tags !== false && isOwnWatchlistPage()) {
+                movies = movies.filter(m => tagsOf(filmSlugOf(m)).some(t => sameTag(t, tag)));
+                subtitle = `${movies.length.toLocaleString('en-US')} film${movies.length === 1 ? '' : 's'} tagged “${tag}”`;
+                if (movies.length === 0) {
+                    showMessage(`No film of your watchlist is tagged “${tag}”.`);
+                    return;
+                }
+            }
+
             if (movies.length === 0) {
                 showMessage(`No films found in this ${sourceLabel}!`);
                 return;
@@ -3107,28 +3118,31 @@
         };
     }
 
-    function extractMembersFromDoc(doc) {
-        const members = [];
-        doc.querySelectorAll('table.member-table tbody tr, table.person-table tbody tr').forEach(row => {
-            const link = row.querySelector('a.name') || row.querySelector('.person-summary h3 a');
-            const href = link?.getAttribute('href') || '';
-            const m = href.match(/^\/([^\/]+)\/?$/);
-            if (!m) return;
+    const MEMBER_ROWS = 'table.member-table tbody tr, table.person-table tbody tr';
 
-            const img = row.querySelector('a.avatar img, .avatar img');
-            // Native Follow / Following buttons (only rendered when logged in) carry the action endpoints
-            const followBtn = row.querySelector('.js-button-follow');
-            const unfollowBtn = row.querySelector('.js-button-following');
-            members.push({
-                username: m[1].toLowerCase(),
-                displayName: link.textContent.replace(/\s+/g, ' ').trim() || m[1],
-                avatar: img?.getAttribute('src') || '',
-                link: `https://letterboxd.com/${m[1]}/`,
-                followAction: followBtn?.getAttribute('data-action') || null,
-                unfollowAction: unfollowBtn?.getAttribute('data-action') || null
-            });
-        });
-        return members;
+    // One row of a member list (/following/, /followers/…), or null
+    function memberFromRow(row) {
+        const link = row.querySelector('a.name') || row.querySelector('.person-summary h3 a');
+        const href = link?.getAttribute('href') || '';
+        const m = href.match(/^\/([^\/]+)\/?$/);
+        if (!m) return null;
+
+        const img = row.querySelector('a.avatar img, .avatar img');
+        // Native Follow / Following buttons (only rendered when logged in) carry the action endpoints
+        const followBtn = row.querySelector('.js-button-follow');
+        const unfollowBtn = row.querySelector('.js-button-following');
+        return {
+            username: m[1].toLowerCase(),
+            displayName: link.textContent.replace(/\s+/g, ' ').trim() || m[1],
+            avatar: img?.getAttribute('src') || '',
+            link: `https://letterboxd.com/${m[1]}/`,
+            followAction: followBtn?.getAttribute('data-action') || null,
+            unfollowAction: unfollowBtn?.getAttribute('data-action') || null
+        };
+    }
+
+    function extractMembersFromDoc(doc) {
+        return [...doc.querySelectorAll(MEMBER_ROWS)].map(memberFromRow).filter(Boolean);
     }
 
     /**
@@ -4352,7 +4366,7 @@
         document.getElementById('lbrc-refresh').addEventListener('click', () => loadRecommendations(true));
         document.getElementById('lbrc-more').addEventListener('click', () => {
             recsShown += RECS_PAGE_SIZE;
-            renderRecommendations();
+            renderRecommendations(true);
         });
         overlay.addEventListener('click', (e) => {
             if (e.target === overlay) closeRecsModal();
@@ -4437,7 +4451,8 @@
         }
     }
 
-    function renderRecommendations() {
+    // nextPage: added under the cards already shown, which stay as they are
+    function renderRecommendations(nextPage) {
         const recs = currentRecs;
         if (!recs) return;
         const ctx = getRecsContext();
@@ -4454,8 +4469,9 @@
             `Based on your ${recs.seedCount} favourite films (the top 10% of your ${recs.ratedCount.toLocaleString('en-US')} ratings): films Letterboxd finds similar to them, ranked by how well their genres, themes, directors and cast match your taste. Films you've seen or have in your watchlist are left out.`;
 
         const grid = document.getElementById('lbrc-grid');
-        grid.innerHTML = '';
-        recs.items.slice(0, recsShown).forEach((item, idx) => grid.appendChild(createRecCard(item, idx)));
+        if (!nextPage) grid.replaceChildren();
+        const from = grid.children.length;
+        recs.items.slice(from, recsShown).forEach((item, idx) => grid.appendChild(createRecCard(item, from + idx)));
 
         const more = document.getElementById('lbrc-more');
         more.hidden = recsShown >= recs.items.length;
@@ -4651,7 +4667,7 @@
                 votesEl.textContent = 'no rating yet';
             }
             box.title = `IMDb public data from ${new Date(info.updatedAt).toLocaleDateString()}. ${IMDB_CREDIT}`;
-            if (info.kind === null) {
+            if (info.kind === null && info.indexing) {
                 // First download: the ratings are in, the series are still being read
                 const note = makeEl('p', 'lbc-rating-note', 'Reading IMDb series…');
                 box.appendChild(note);
@@ -4669,15 +4685,105 @@
             if (valueEl.textContent === '…') {
                 valueEl.textContent = '–';
                 scaleEl.textContent = '';
-                votesEl.textContent = 'IMDb data unavailable';
+                votesEl.textContent = err.code === 'permission' ? 'not allowed yet' : 'IMDb data unavailable';
             }
             box.title = err.message;
+            if (err.code === 'permission' && box.isConnected) askImdbAccess(box, id);
         }
     }
 
     function removeImdbExtras() {
         document.getElementById('lbc-ratings')?.remove();
         LBCEpisodes.unmount();
+        removeAccessNotice();
+    }
+
+    /**
+     * The browser doesn't let the extension read IMDb's files (Firefox doesn't ask for a site an update
+     * adds; Chrome lets people withdraw one): a notice opens the extension's options page, where a click
+     * allows it (pages can't ask themselves). Back on this tab, the rating loads.
+     */
+    const ACCESS_NOTICE_KEY = 'lbc_access_notice'; // { dismissedUntil }
+    const ACCESS_NOTICE_SNOOZE_MS = 24 * 3600000;
+    let accessWatch = null;
+
+    function openAccessOptions() {
+        LBCEpisodes.ask({ type: 'open:options', section: 'access' }).catch(() => {});
+    }
+
+    function askImdbAccess(box, id) {
+        if (!box.querySelector('.lbc-rating-allow')) {
+            const note = makeEl('p', 'lbc-rating-note lbc-rating-allow');
+            note.append('Your browser hasn\'t let the extension read IMDb\'s files. ');
+            const allow = makeEl('button', 'lbc-allow-link', 'Allow…');
+            allow.type = 'button';
+            allow.addEventListener('click', openAccessOptions);
+            note.appendChild(allow);
+            box.appendChild(note);
+        }
+        storageGet(ACCESS_NOTICE_KEY).then((state) => {
+            if (box.isConnected && !(state && Date.now() < (state.dismissedUntil || 0))) showAccessNotice();
+        });
+        // Allowed in the options page: the rating loads when this tab is shown again
+        if (accessWatch) document.removeEventListener('visibilitychange', accessWatch);
+        accessWatch = async () => {
+            if (document.hidden || !box.isConnected) return;
+            const res = await LBCEpisodes.ask({ type: 'imdb:access' }).catch(() => null);
+            if (!res || !res.access || !box.isConnected) return;
+            document.removeEventListener('visibilitychange', accessWatch);
+            accessWatch = null;
+            removeAccessNotice();
+            box.querySelector('.lbc-rating-allow')?.remove();
+            box.querySelector('.lbc-rating-value').textContent = '…';
+            box.querySelector('.lbc-rating-scale').textContent = '/10';
+            box.querySelector('.lbc-rating-votes').textContent = '';
+            loadImdbInfo(id, box);
+        };
+        document.addEventListener('visibilitychange', accessWatch);
+    }
+
+    function showAccessNotice() {
+        if (document.getElementById('lbc-access-toast')) return;
+        const toast = makeEl('div', 'lbc-access-toast');
+        toast.id = 'lbc-access-toast';
+        toast.setAttribute('role', 'dialog');
+        toast.setAttribute('aria-label', 'IMDb ratings need your OK');
+        const text = makeEl('div', 'lbc-access-text');
+        text.append(
+            makeEl('strong', '', 'IMDb ratings need your OK'),
+            makeEl('span', 'lbc-access-sub', 'Letterboxd Companion reads IMDb\'s public files (datasets.imdbws.com) to show ratings and episodes, and your browser hasn\'t allowed it yet.')
+        );
+        const actions = makeEl('div', 'lbc-access-actions');
+        const allow = makeEl('button', 'lbc-access-allow', 'Allow…');
+        allow.type = 'button';
+        allow.addEventListener('click', () => {
+            openAccessOptions();
+            hideAccessNotice();
+        });
+        const later = makeEl('button', 'lbc-access-later', 'Not now');
+        later.type = 'button';
+        later.title = 'Hide for 24 hours';
+        later.addEventListener('click', async () => {
+            await storageSet(ACCESS_NOTICE_KEY, { dismissedUntil: Date.now() + ACCESS_NOTICE_SNOOZE_MS });
+            hideAccessNotice();
+        });
+        actions.append(allow, later);
+        toast.append(text, actions);
+        document.body.appendChild(toast);
+        requestAnimationFrame(() => requestAnimationFrame(() => toast.classList.add('is-visible')));
+    }
+
+    function hideAccessNotice() {
+        const toast = document.getElementById('lbc-access-toast');
+        if (!toast) return;
+        toast.classList.remove('is-visible');
+        setTimeout(() => toast.remove(), 300);
+    }
+
+    function removeAccessNotice() {
+        document.getElementById('lbc-access-toast')?.remove();
+        if (accessWatch) document.removeEventListener('visibilitychange', accessWatch);
+        accessWatch = null;
     }
 
     /**
@@ -4919,6 +5025,1047 @@
     }
 
     /* ==========================================================================
+       Best friends: members you star (on their profile, or in a list of followers). Letterboxd's home
+       page gets their latest films under "New from friends" (read from their RSS feeds; newest first, or
+       shared out between them with Mixed, the popup's Order), then a grid of the people you follow, to
+       star them from there. Kept on this browser only.
+       ========================================================================== */
+
+    const BEST_FRIENDS_KEY = 'lbc_best_friends'; // { username: { n: name, a: avatar URL, at } }
+    const BF_ACTIVITY_KEY = 'lbc_bf_activity'; // { username: { at, items: [film entry] } }, read again after the TTL
+    const BF_ACTIVITY_TTL_MS = 20 * 60000;
+    const BF_ITEMS_KEPT = 10; // per friend
+    const BF_POSTERS_SHOWN = 6; // one row, like "New from friends"
+    const BF_FEED_CONCURRENCY = 3;
+    const BF_ORDER_KEY = 'lbc_bf_order'; // the popup's Order: 'mixed' shares the row out, else newest first
+    const SVG_STAR = ['0 0 24 24', ['path', { d: 'M12 2.9l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.2l-5.6 2.9 1.1-6.2L3 9.5l6.2-.9z' }]];
+
+    // An icon from [viewBox, [tag, attributes]…], built node by node
+    function svgIcon([viewBox, ...shapes]) {
+        const NS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('viewBox', viewBox);
+        svg.setAttribute('aria-hidden', 'true');
+        shapes.forEach(([tag, attrs]) => {
+            const shape = document.createElementNS(NS, tag);
+            Object.entries(attrs).forEach(([name, value]) => shape.setAttribute(name, value));
+            svg.appendChild(shape);
+        });
+        return svg;
+    }
+
+    let bestFriends = {};
+    let bestFriendsLoaded = null;
+    let bfHomeObserver = null;
+    let bfHomeCheck = 0;
+    let bfSections = null; // { activity, people } once built
+    let bfActivityRun = 0;
+    let bfOrder = 'latest';
+    let bfPeople = null; // { members: Map, page, total, loading }
+
+    function loadBestFriends() {
+        if (!bestFriendsLoaded) {
+            bestFriendsLoaded = Promise.all([storageGet(BEST_FRIENDS_KEY), storageGet(BF_ORDER_KEY)]).then(([stored, order]) => {
+                bestFriends = stored && typeof stored === 'object' ? stored : {};
+                bfOrder = order === 'mixed' ? 'mixed' : 'latest';
+                return bestFriends;
+            });
+            // Order changed in the popup: the row is laid out again from what was read
+            watchStoredKey(BF_ORDER_KEY, (change) => {
+                bfOrder = change.newValue === 'mixed' ? 'mixed' : 'latest';
+                if (bfSections && Object.keys(bestFriends).length) {
+                    storageGet(BF_ACTIVITY_KEY).then(cache => renderBestFriendsActivity(cache || {}));
+                }
+            });
+            // Starred in another tab, or deleted in the popup's Local data view
+            watchStoredKey(BEST_FRIENDS_KEY, (change) => {
+                if (bfWrites) return;
+                const before = Object.keys(bestFriends).sort().join(' ');
+                bestFriends = change.newValue || {};
+                refreshStars();
+                if (bfSections && Object.keys(bestFriends).sort().join(' ') !== before) loadBestFriendsActivity();
+            });
+        }
+        return bestFriendsLoaded;
+    }
+
+    const isBestFriend = (username) => Object.prototype.hasOwnProperty.call(bestFriends, String(username).toLowerCase());
+
+    // Stored objects go once empty, so the popup's Local data view shows nothing for them
+    function storageSetOrRemove(key, value) {
+        if (Object.keys(value).length || !extStorage) return storageSet(key, value);
+        return new Promise((resolve) => {
+            try {
+                extStorage.remove(key, () => resolve());
+            } catch (e) {
+                resolve();
+            }
+        });
+    }
+
+    /**
+     * Read-change-write of a stored object, one at a time per key: two quick changes (two stars, tags
+     * pasted at once) each keep the other's, and what other tabs saved meanwhile stays
+     */
+    const storedUpdates = new Map();
+    function updateStored(key, change) {
+        const next = (storedUpdates.get(key) || Promise.resolve()).then(async () => {
+            const value = { ...((await storageGet(key)) || {}) };
+            change(value);
+            await storageSetOrRemove(key, value);
+            return value;
+        });
+        storedUpdates.set(key, next.catch(() => {}));
+        return next;
+    }
+
+    let bfWrites = 0; // this tab's saves on their way: storage events of the meantime are this tab's own
+
+    async function setBestFriend(member, on) {
+        const username = member.username.toLowerCase();
+        const entry = { n: member.displayName || username, a: member.avatar || '', at: Date.now() };
+        bestFriends = { ...bestFriends };
+        if (on) bestFriends[username] = entry;
+        else delete bestFriends[username];
+        refreshStars();
+        bfWrites++;
+        try {
+            await updateStored(BEST_FRIENDS_KEY, (stored) => {
+                if (on) stored[username] = entry;
+                else delete stored[username];
+            });
+            if (!on) await updateStored(BF_ACTIVITY_KEY, (cache) => { delete cache[username]; });
+        } finally {
+            bfWrites--;
+        }
+        if (bfSections) loadBestFriendsActivity();
+    }
+
+    function createStar(member, variant) {
+        const button = makeEl('button', `lbc-bf-star -${variant}`);
+        button.type = 'button';
+        button.dataset.username = member.username.toLowerCase();
+        button.dataset.name = member.displayName || member.username;
+        button.appendChild(svgIcon(SVG_STAR));
+        if (variant === 'profile') button.appendChild(makeEl('span', 'lbc-bf-star-label', 'Best friend'));
+        button.addEventListener('click', async (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            button.disabled = true;
+            try {
+                await setBestFriend(member, !isBestFriend(member.username));
+            } finally {
+                button.disabled = false;
+            }
+        });
+        paintStar(button);
+        return button;
+    }
+
+    function paintStar(button) {
+        const on = isBestFriend(button.dataset.username);
+        const label = on ? `Remove ${button.dataset.name} from your best friends` : `Add ${button.dataset.name} to your best friends`;
+        button.classList.toggle('is-on', on);
+        button.setAttribute('aria-pressed', String(on));
+        button.setAttribute('aria-label', label);
+        button.title = label;
+    }
+
+    function refreshStars() {
+        document.querySelectorAll('.lbc-bf-star').forEach(paintStar);
+        document.querySelectorAll('.lbc-bf-person').forEach(tile => tile.classList.toggle('is-best', isBestFriend(tile.dataset.username)));
+    }
+
+    // Letterboxd's resized images ("…-0-40-0-40-crop.jpg") come in other sizes by name
+    function resizedImage(url, width, height) {
+        return /^https:\/\/a\.ltrbxd\.com\//.test(url || '') ? url.replace(/-0-\d+-0-\d+-crop/, `-0-${width}-0-${height}-crop`) : (url || '');
+    }
+
+    /* Profile: a star after Letterboxd's Follow button */
+
+    function profileMember() {
+        const wrapper = document.querySelector('.js-profile-actions .js-follow-button-wrapper[data-username]');
+        if (!wrapper) return null;
+        const username = (wrapper.getAttribute('data-username') || '').toLowerCase();
+        if (!/^[a-z0-9_]+$/.test(username) || username === getLoggedInUsername()) return null;
+        const nameEl = document.querySelector('.profile-header .person-display-name .label, .profile-header .person-display-name');
+        const img = document.querySelector('.profile-header .profile-avatar img, .profile-header .avatar img');
+        return {
+            username,
+            displayName: nameEl ? nameEl.textContent.replace(/\s+/g, ' ').trim() || username : username,
+            avatar: img ? img.getAttribute('src') || '' : '',
+            wrapper
+        };
+    }
+
+    const isMemberProfile = () => !!profileMember();
+
+    function injectProfileStar() {
+        loadBestFriends().then(() => {
+            const member = profileMember();
+            if (!member || document.querySelector('.lbc-bf-star.-profile') || enabledFeatures.friends === false) return;
+            member.wrapper.after(createStar(member, 'profile'));
+        });
+    }
+
+    function removeProfileStars() {
+        document.querySelectorAll('.lbc-bf-star.-profile').forEach(node => node.remove());
+    }
+
+    /* Following / Followers lists: a star by each member's Follow button */
+
+    function injectFollowStars() {
+        loadBestFriends().then(() => {
+            const me = getLoggedInUsername();
+            // Signed out, Letterboxd hides the lists' Follow column, and the home page shows no best friends
+            if (enabledFeatures.friends === false || !isFollowPage() || !me) return;
+            document.querySelectorAll(MEMBER_ROWS).forEach(row => {
+                if (row.querySelector('.lbc-bf-star')) return;
+                const member = memberFromRow(row);
+                if (!member || member.username === me) return;
+                const cell = row.querySelector('td.col-follow, td.table-follow-status');
+                const star = createStar(member, 'row');
+                if (cell) cell.prepend(star);
+                else row.querySelector('.person-summary h3, .title-3')?.appendChild(star);
+            });
+        });
+    }
+
+    function removeFollowStars() {
+        document.querySelectorAll('.lbc-bf-star.-row').forEach(node => node.remove());
+    }
+
+    /* Home page: their latest films, then the people you follow to star */
+
+    const isSignedInHome = () => window.location.pathname === '/' && document.body.classList.contains('logged-in');
+
+    function injectBestFriendsHome() {
+        loadBestFriends().then(placeBestFriendsHome);
+        if (bfHomeObserver) return;
+        // Without "New from friends", the sections go above "Popular with friends", which arrives later
+        bfHomeObserver = new MutationObserver(() => {
+            if (!bfHomeCheck) bfHomeCheck = setTimeout(() => { bfHomeCheck = 0; placeBestFriendsHome(); }, 150);
+        });
+        bfHomeObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
+    function removeBestFriendsHome() {
+        if (bfHomeObserver) bfHomeObserver.disconnect();
+        bfHomeObserver = null;
+        clearTimeout(bfHomeCheck);
+        bfHomeCheck = 0;
+        bfActivityRun++;
+        if (bfSections) {
+            bfSections.observer.disconnect();
+            bfSections.activity.remove();
+            bfSections.people.remove();
+        }
+        bfSections = null;
+        bfPeople = null;
+    }
+
+    // Their films under "New from friends", then the people to star
+    function placeBestFriendsHome() {
+        if (enabledFeatures.friends === false || !isSignedInHome()) return;
+        const anchor = document.getElementById('recent-from-friends') || document.getElementById('popular-with-friends');
+        if (!anchor) return;
+        if (!bfSections) bfSections = buildBestFriendsHome();
+        const { activity, people } = bfSections;
+        if (anchor.nextElementSibling !== activity) anchor.after(activity);
+        if (activity.nextElementSibling !== people) activity.after(people);
+    }
+
+    function sectionHeading(text) {
+        const heading = makeEl('h2', 'section-heading');
+        heading.textContent = text;
+        return heading;
+    }
+
+    function buildBestFriendsHome() {
+        const activity = makeEl('section', 'section lbc-bf-activity');
+        activity.id = 'lbc-bf-activity';
+        activity.append(sectionHeading('New from best friends'), makeEl('ul', 'poster-list -p150 -horizontal lbc-bf-posters'), makeEl('p', 'lbc-bf-empty'));
+
+        const people = makeEl('section', 'section lbc-bf-people');
+        people.id = 'lbc-bf-people';
+        const more = makeEl('button', 'lbc-bf-more', 'More people you follow');
+        more.type = 'button';
+        more.hidden = true;
+        more.addEventListener('click', () => loadPeople(true));
+        people.append(
+            sectionHeading('Best friends'),
+            makeEl('p', 'lbc-bf-hint', 'Star the people whose films you want first: their latest films show above. Only this browser knows.'),
+            makeEl('ul', 'lbc-bf-grid'),
+            more
+        );
+
+        // Read when scrolled near, not on every visit to the top of the page
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (!entry.isIntersecting) return;
+                observer.unobserve(entry.target);
+                if (entry.target === activity) loadBestFriendsActivity();
+                else loadPeople(false);
+            });
+        }, { rootMargin: '300px 0px' });
+        observer.observe(activity);
+        observer.observe(people);
+        return { activity, people, observer };
+    }
+
+    // A friend's latest diary entries, from their RSS feed (one request, cached for BF_ACTIVITY_TTL_MS)
+    async function fetchFriendFeed(username) {
+        const res = await fetch(`/${encodeURIComponent(username)}/rss/`, { credentials: 'omit' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const xml = new DOMParser().parseFromString(await res.text(), 'text/xml');
+        const items = [];
+        for (const item of xml.getElementsByTagName('item')) {
+            const field = (name) => (item.getElementsByTagName(name)[0]?.textContent || '').trim();
+            const guid = field('guid');
+            const review = guid.startsWith('letterboxd-review-');
+            if (!review && !guid.startsWith('letterboxd-watch-')) continue; // lists
+            let path = '';
+            try {
+                const url = new URL(field('link'));
+                if (url.hostname === 'letterboxd.com') path = url.pathname;
+            } catch (e) {}
+            const slug = (path.match(/\/film\/([^\/]+)\//) || [])[1];
+            if (!slug) continue;
+            const poster = (field('description').match(/<img src="(https:\/\/a\.ltrbxd\.com\/[^"]+)"/) || [])[1] || '';
+            items.push({
+                p: path,
+                s: slug,
+                t: field('letterboxd:filmTitle') || slug,
+                y: field('letterboxd:filmYear'),
+                r: Math.round((parseFloat(field('letterboxd:memberRating')) || 0) * 2),
+                l: field('letterboxd:memberLike') === 'Yes' ? 1 : 0,
+                w: field('letterboxd:rewatch') === 'Yes' ? 1 : 0,
+                v: review ? 1 : 0,
+                d: Date.parse(field('pubDate')) || 0,
+                i: poster
+            });
+            if (items.length === BF_ITEMS_KEPT) break;
+        }
+        return items;
+    }
+
+    async function loadBestFriendsActivity() {
+        if (!bfSections) return;
+        const run = ++bfActivityRun;
+        const { activity } = bfSections;
+        const empty = activity.querySelector('.lbc-bf-empty');
+        const friends = Object.keys(bestFriends);
+        if (!friends.length) {
+            activity.querySelector('.lbc-bf-posters').replaceChildren();
+            empty.textContent = 'Star your best friends below, on their profile or in your followers: their latest films show here.';
+            return;
+        }
+        let cache = (await storageGet(BF_ACTIVITY_KEY)) || {};
+        if (run !== bfActivityRun) return;
+        renderBestFriendsActivity(cache);
+        const now = Date.now();
+        const stale = friends.filter(username => !cache[username] || now - (cache[username].at || 0) > BF_ACTIVITY_TTL_MS);
+        if (!stale.length) return;
+        if (!activity.querySelector('.lbc-bf-item')) empty.textContent = 'Reading your best friends\' latest films…';
+        const fetched = await mapWithConcurrency(stale, BF_FEED_CONCURRENCY, fetchFriendFeed);
+        if (run !== bfActivityRun) return;
+        cache = await updateStored(BF_ACTIVITY_KEY, (stored) => {
+            stale.forEach((username, i) => {
+                if (fetched[i]) stored[username] = { at: Date.now(), items: fetched[i] };
+            });
+            Object.keys(stored).forEach(username => { if (!isBestFriend(username)) delete stored[username]; });
+        });
+        if (run !== bfActivityRun) return;
+        renderBestFriendsActivity(cache, fetched.some(items => items === null));
+    }
+
+    function renderBestFriendsActivity(cache, someFailed) {
+        if (!bfSections) return;
+        const { activity } = bfSections;
+        const entries = [];
+        Object.keys(bestFriends).forEach(username => {
+            const items = cache[username] && Array.isArray(cache[username].items) ? cache[username].items : [];
+            items.forEach(item => entries.push({ ...item, u: username }));
+        });
+        const shown = bfOrder === 'mixed' ? sharedOut(entries) : newestFirst(entries);
+        activity.querySelector('.lbc-bf-posters').replaceChildren(...shown.map(bestFriendPoster));
+        activity.querySelector('.lbc-bf-empty').textContent = entries.length ? ''
+            : someFailed ? 'Letterboxd didn\'t answer: your best friends\' films show on your next visit.'
+                : 'Nothing logged yet by your best friends.';
+    }
+
+    // The latest entries of all of them, newest first, like Letterboxd's "New from friends" (the default)
+    const newestFirst = (entries) => entries.sort((a, b) => b.d - a.d).slice(0, BF_POSTERS_SHOWN);
+
+    /**
+     * Mixed order: the latest entries, the row shared out between friends: a friend who logs ten films
+     * a day takes no more than their share while others have some (the newest of each friend first)
+     */
+    function sharedOut(entries) {
+        entries.sort((a, b) => b.d - a.d);
+        const friends = new Set(entries.map(entry => entry.u)).size;
+        const share = Math.max(1, Math.ceil(BF_POSTERS_SHOWN / friends));
+        const counts = {};
+        const first = [];
+        const rest = [];
+        entries.forEach(entry => {
+            counts[entry.u] = (counts[entry.u] || 0) + 1;
+            (counts[entry.u] <= share ? first : rest).push(entry);
+        });
+        return first.concat(rest).slice(0, BF_POSTERS_SHOWN).sort((a, b) => b.d - a.d);
+    }
+
+    function bestFriendPoster(entry) {
+        const friend = bestFriends[entry.u] || {};
+        const name = friend.n || entry.u;
+        const title = `${entry.t}${entry.y ? ` (${entry.y})` : ''}`;
+        const li = makeEl('li', 'posteritem viewing-poster-container lbc-bf-item');
+        const poster = makeEl('div', 'poster film-poster -attributed lbc-bf-poster');
+        const img = makeEl('img', 'image');
+        img.width = 150;
+        img.height = 225;
+        img.alt = `Poster for ${title}`;
+        img.loading = 'lazy';
+        if (entry.i) {
+            img.src = resizedImage(entry.i, 150, 225);
+            img.srcset = `${resizedImage(entry.i, 300, 450)} 2x`;
+        }
+        const attribution = makeEl('div', 'attribution');
+        const avatar = makeEl('a', 'avatar -a40');
+        avatar.href = `/${entry.u}/`;
+        const avatarImg = makeEl('img');
+        avatarImg.alt = name;
+        avatarImg.width = 40;
+        avatarImg.height = 40;
+        if (friend.a) avatarImg.src = resizedImage(friend.a, 80, 80);
+        avatar.appendChild(avatarImg);
+        attribution.appendChild(avatar);
+        const frame = makeEl('a', 'frame');
+        frame.href = entry.p;
+        frame.title = `${title}: ${name}'s ${entry.v ? 'review' : 'diary entry'}`;
+        frame.append(makeEl('span', 'frame-title', title), makeEl('span', 'overlay'));
+        poster.append(img, attribution, frame);
+
+        const owner = makeEl('p', 'poster-attribution');
+        const detail = makeEl('span', 'attribution-detail');
+        const ownerLink = makeEl('a', 'owner');
+        ownerLink.href = `/${entry.u}/`;
+        ownerLink.appendChild(makeEl('strong', 'displayname', name));
+        detail.appendChild(ownerLink);
+        owner.appendChild(detail);
+
+        // Letterboxd's own markup and icons, as under "New from friends" and on Films pages
+        const data = makeEl('p', 'poster-viewingdata');
+        const icon = (tag, className, label) => {
+            const node = makeEl(tag, className);
+            node.appendChild(makeEl('span', 'icon'));
+            node.title = label;
+            node.setAttribute('aria-label', label);
+            return node;
+        };
+        if (entry.r) data.appendChild(makeEl('span', `rating rated-${entry.r}`, '★'.repeat(Math.floor(entry.r / 2)) + (entry.r % 2 ? '½' : '')));
+        if (entry.l) data.appendChild(icon('span', 'like has-icon icon-liked icon-16', 'Liked'));
+        if (entry.w) data.appendChild(icon('span', 'has-icon icon-rewatch rewatch-small icon-16', 'Rewatched'));
+        if (entry.v) {
+            const review = icon('a', 'has-icon icon-review icon-16', `${name}'s review`);
+            review.href = entry.p;
+            data.appendChild(review);
+        }
+        li.append(poster, owner, data);
+        return li;
+    }
+
+    // Best friends first, then the people you follow, a page (25) at a time
+    async function loadPeople(more) {
+        if (!bfSections) return;
+        const me = getLoggedInUsername();
+        if (!me) return;
+        if (!bfPeople) bfPeople = { members: new Map(), page: 0, total: null, loading: false, done: false };
+        const state = bfPeople;
+        const button = bfSections.people.querySelector('.lbc-bf-more');
+        if (state.loading || (more && state.done)) return;
+        if (!more && state.page > 0) return renderPeople();
+        state.loading = true;
+        button.disabled = true;
+        try {
+            const page = state.page + 1;
+            const doc = await fetchDocument(page === 1 ? `/${me}/following/` : `/${me}/following/page/${page}/`);
+            if (bfPeople !== state) return;
+            if (page === 1) state.total = detectFollowCount(doc, me, 'following');
+            const found = extractMembersFromDoc(doc);
+            found.forEach(member => state.members.set(member.username, member));
+            state.page = page;
+            state.done = !found.length || !doc.querySelector('.pagination a.next, .paginate-nextprev a.next')
+                || (state.total !== null && state.members.size >= state.total);
+        } catch (e) {
+            state.done = true; // the grid keeps the best friends
+        } finally {
+            state.loading = false;
+            button.disabled = false;
+        }
+        renderPeople();
+    }
+
+    function renderPeople() {
+        if (!bfSections || !bfPeople) return;
+        const grid = bfSections.people.querySelector('.lbc-bf-grid');
+        const shown = new Set();
+        const tiles = [];
+        // Best friends by name, then the people you follow in Letterboxd's order (the latest first)
+        Object.entries(bestFriends)
+            .sort((a, b) => (a[1].n || a[0]).localeCompare(b[1].n || b[0]))
+            .forEach(([username, friend]) => {
+                shown.add(username);
+                tiles.push(personTile({ username, displayName: friend.n || username, avatar: friend.a || '' }));
+            });
+        bfPeople.members.forEach((member, username) => {
+            if (!shown.has(username)) tiles.push(personTile(member));
+        });
+        grid.replaceChildren(...tiles);
+        const button = bfSections.people.querySelector('.lbc-bf-more');
+        button.hidden = bfPeople.done;
+        if (!tiles.length) grid.appendChild(makeEl('li', 'lbc-bf-none', 'You don\'t follow anyone yet: star members on their profile.'));
+    }
+
+    function personTile(member) {
+        const tile = makeEl('li', 'lbc-bf-person');
+        tile.dataset.username = member.username;
+        tile.classList.toggle('is-best', isBestFriend(member.username));
+        const avatar = makeEl('a', 'lbc-bf-avatar');
+        avatar.href = `/${member.username}/`;
+        avatar.title = member.displayName;
+        const img = makeEl('img');
+        img.alt = '';
+        img.width = 64;
+        img.height = 64;
+        img.loading = 'lazy';
+        if (member.avatar) img.src = resizedImage(member.avatar, 144, 144);
+        avatar.appendChild(img);
+        const name = makeEl('a', 'lbc-bf-name', member.displayName);
+        name.href = `/${member.username}/`;
+        tile.append(avatar, name, createStar(member, 'tile'));
+        return tile;
+    }
+
+    /* ==========================================================================
+       Watchlist tags: your own tags on the films of your watchlist ("date night", "Halloween"), kept on
+       this browser only. A film page shows them under the Watchlist button while the film is in your
+       watchlist (adding it there offers to tag it); your own watchlist page tags each poster and shows
+       the films of a tag, whatever page of the watchlist they are on.
+       ========================================================================== */
+
+    const TAGS_KEY = 'lbc_watchlist_tags'; // { slug: { t: [tags], n: name, y: year, at } }
+    const MAX_TAGS_PER_FILM = 20;
+    const MAX_TAG_LENGTH = 40;
+    const TAG_SUGGESTIONS = 6;
+    const SVG_TAG = ['0 0 16 16',
+        ['path', { d: 'M1.5 2.5v4.6l7.4 7.4 5.6-5.6-7.4-7.4H2.5z', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linejoin': 'round' }],
+        ['circle', { cx: '4.6', cy: '4.6', r: '1.2', fill: 'currentColor' }]];
+
+    let watchlistTags = {};
+    let tagsLoaded = null;
+    let tagsObserver = null;
+    let tagsCheck = 0;
+    let tagsInWatchlist = null; // the film page's last state: in the watchlist or not (null: not seen yet)
+    let watchlistClickAt = 0; // a click on Letterboxd's Watchlist button: its change is an add, not the page loading
+    let tagFilter = null; // tag shown on the watchlist page
+    let tagFilterRun = 0;
+    let tagWrites = 0;
+
+    function loadTags() {
+        if (!tagsLoaded) {
+            tagsLoaded = storageGet(TAGS_KEY).then((stored) => {
+                watchlistTags = stored && typeof stored === 'object' ? stored : {};
+                return watchlistTags;
+            });
+            // Changed in another tab, or deleted in the popup's Local data view
+            watchStoredKey(TAGS_KEY, (change) => {
+                if (tagWrites) return;
+                watchlistTags = change.newValue || {};
+                refreshTagViews();
+            });
+        }
+        return tagsLoaded;
+    }
+
+    const tagsOf = (slug) => (watchlistTags[slug] && Array.isArray(watchlistTags[slug].t) ? watchlistTags[slug].t : []);
+    const cleanTag = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TAG_LENGTH);
+    const sameTag = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+    // Every tag in use, the most used first
+    function allTags() {
+        const counts = new Map();
+        Object.values(watchlistTags).forEach(entry => (entry && Array.isArray(entry.t) ? entry.t : []).forEach(tag => {
+            const key = tag.toLowerCase();
+            const known = counts.get(key);
+            counts.set(key, { tag: known ? known.tag : tag, count: (known ? known.count : 0) + 1 });
+        }));
+        return [...counts.values()].sort((a, b) => (b.count - a.count) || a.tag.localeCompare(b.tag));
+    }
+
+    // The page shows the change at once; the saves follow one another
+    async function saveTags(slug, tags, meta) {
+        const clean = [];
+        tags.map(cleanTag).forEach(tag => {
+            if (tag && !clean.some(t => sameTag(t, tag)) && clean.length < MAX_TAGS_PER_FILM) clean.push(tag);
+        });
+        let entry = null;
+        if (clean.length) {
+            entry = { ...(watchlistTags[slug] || {}), t: clean, at: Date.now() };
+            if (meta && meta.name) entry.n = meta.name;
+            if (meta && /^\d{4}$/.test(String(meta.year || ''))) entry.y = Number(meta.year);
+        }
+        watchlistTags = { ...watchlistTags };
+        if (entry) watchlistTags[slug] = entry;
+        else delete watchlistTags[slug];
+        refreshTagViews();
+        tagWrites++;
+        try {
+            await updateStored(TAGS_KEY, (stored) => {
+                if (entry) stored[slug] = entry;
+                else delete stored[slug];
+            });
+        } finally {
+            tagWrites--;
+        }
+    }
+
+    // "Oldboy (2003)" -> { name, year }
+    function splitFilmName(text) {
+        const m = String(text || '').match(/^(.*?)\s*\((\d{4})\)\s*$/);
+        return m ? { name: m[1], year: m[2] } : { name: String(text || '').trim(), year: '' };
+    }
+
+    /**
+     * Chips of a film's tags (× removes one), the tags used most elsewhere to add in one click, and a box
+     * for a new one (Enter or a comma adds it)
+     */
+    function createTagEditor(slug, meta, options = {}) {
+        const box = makeEl('div', 'lbc-tag-editor');
+        const chips = makeEl('ul', 'lbc-tag-chips');
+        const suggestions = makeEl('div', 'lbc-tag-suggestions');
+        const form = makeEl('form', 'lbc-tag-form');
+        const input = makeEl('input', 'lbc-tag-input');
+        input.type = 'text';
+        input.maxLength = MAX_TAG_LENGTH;
+        input.placeholder = options.placeholder || 'Add a tag';
+        input.setAttribute('aria-label', `New tag for ${meta.name || 'this film'}`);
+        input.autocomplete = 'off';
+        form.appendChild(input);
+        box.append(chips, form, suggestions);
+
+        const add = (text) => {
+            const tag = cleanTag(text);
+            if (!tag || tagsOf(slug).some(t => sameTag(t, tag))) return;
+            saveTags(slug, [...tagsOf(slug), tag], meta);
+        };
+        const render = () => {
+            const tags = tagsOf(slug);
+            chips.replaceChildren(...tags.map(tag => {
+                const chip = makeEl('li', 'lbc-tag-chip');
+                chip.appendChild(makeEl('span', 'lbc-tag-text', tag));
+                const remove = makeEl('button', 'lbc-tag-remove', '×');
+                remove.type = 'button';
+                remove.title = `Remove the tag ${tag}`;
+                remove.setAttribute('aria-label', `Remove the tag ${tag}`);
+                remove.addEventListener('click', () => saveTags(slug, tagsOf(slug).filter(t => t !== tag), meta));
+                chip.appendChild(remove);
+                return chip;
+            }));
+            chips.hidden = !tags.length;
+            const others = allTags().filter(({ tag }) => !tags.some(t => sameTag(t, tag))).slice(0, TAG_SUGGESTIONS);
+            suggestions.replaceChildren(...others.map(({ tag }) => {
+                const button = makeEl('button', 'lbc-tag-suggest', `+ ${tag}`);
+                button.type = 'button';
+                button.title = `Add the tag ${tag}`;
+                button.addEventListener('click', () => add(tag));
+                return button;
+            }));
+            suggestions.hidden = !others.length;
+        };
+        form.addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            add(input.value);
+            input.value = '';
+        });
+        input.addEventListener('input', () => {
+            if (!input.value.includes(',')) return;
+            const parts = input.value.split(',');
+            input.value = parts.pop();
+            parts.forEach(add);
+        });
+        // Letterboxd's own keyboard shortcuts stay out of the box
+        input.addEventListener('keydown', (ev) => {
+            ev.stopPropagation();
+            if (ev.key === 'Escape' && options.onEscape) options.onEscape();
+        });
+        box.render = render;
+        box.focusInput = () => input.focus();
+        render();
+        return box;
+    }
+
+    // Views to redraw when the tags change (this tab, another tab, or the popup's Local data view)
+    function refreshTagViews() {
+        if (enabledFeatures.tags === false) return;
+        document.querySelectorAll('.lbc-tag-editor').forEach(editor => editor.render && editor.render());
+        const row = document.getElementById('lbc-film-tags');
+        if (row) paintFilmTagsRow(row);
+        if (isOwnWatchlistPage()) {
+            decorateWatchlistPosters();
+            renderTagBar();
+        }
+    }
+
+    /* Film page: a row under Letterboxd's Watchlist button while the film is in your watchlist */
+
+    function filmWatchlistButton() {
+        return document.querySelector('.actions-panel [data-component-class="Watchlist"] button, #userpanel [data-component-class="Watchlist"] button');
+    }
+
+    const isInWatchlist = (button) => /in your watchlist/i.test(button.getAttribute('aria-label') || '');
+
+    function filmMeta() {
+        return { name: getPageFilmTitle(), year: getPageFilmYear() };
+    }
+
+    function filmSlug() {
+        const m = filmPagePath().match(/^\/film\/([^\/]+)\/$/);
+        return m ? decodeURIComponent(m[1]) : null;
+    }
+
+    function noteWatchlistClick(ev) {
+        if (ev.target instanceof Element && ev.target.closest('[data-component-class="Watchlist"]')) watchlistClickAt = Date.now();
+    }
+
+    function injectFilmTags() {
+        loadTags().then(placeFilmTags);
+        if (tagsObserver) return;
+        document.addEventListener('click', noteWatchlistClick, true);
+        // Letterboxd fills in the actions panel once it knows the member, and the Watchlist button changes
+        // its label on a click
+        tagsObserver = new MutationObserver(() => {
+            if (!tagsCheck) tagsCheck = setTimeout(() => { tagsCheck = 0; placeFilmTags(); }, 120);
+        });
+        tagsObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label'] });
+    }
+
+    function removeFilmTags() {
+        if (tagsObserver) tagsObserver.disconnect();
+        tagsObserver = null;
+        clearTimeout(tagsCheck);
+        tagsCheck = 0;
+        tagsInWatchlist = null;
+        document.removeEventListener('click', noteWatchlistClick, true);
+        document.getElementById('lbc-film-tags')?.remove();
+    }
+
+    function placeFilmTags() {
+        if (enabledFeatures.tags === false || !isFilmMainPage()) return;
+        const slug = filmSlug();
+        const button = filmWatchlistButton();
+        let row = document.getElementById('lbc-film-tags');
+        if (!button || !slug) {
+            row?.remove();
+            return;
+        }
+        const inWatchlist = isInWatchlist(button);
+        const justAdded = inWatchlist && tagsInWatchlist === false && Date.now() - watchlistClickAt < 8000;
+        tagsInWatchlist = inWatchlist;
+        if (!inWatchlist) {
+            row?.remove();
+            return;
+        }
+        const anchor = button.closest('li') || button.closest('[data-component-class="Watchlist"]');
+        if (!row || row.dataset.slug !== slug || row.tagName !== (anchor.tagName === 'LI' ? 'LI' : 'DIV')) {
+            row?.remove();
+            row = buildFilmTagsRow(slug, anchor.tagName === 'LI' ? 'li' : 'div');
+        }
+        if (anchor.nextElementSibling !== row) anchor.after(row);
+        if (justAdded) openFilmTags(row, true);
+    }
+
+    function buildFilmTagsRow(slug, tag) {
+        const row = makeEl(tag, 'lbc-film-tags');
+        row.id = 'lbc-film-tags';
+        row.dataset.slug = slug;
+        const summary = makeEl('button', 'lbc-film-tags-summary');
+        summary.type = 'button';
+        summary.addEventListener('click', () => openFilmTags(row, !row.classList.contains('is-open')));
+        const editor = createTagEditor(slug, filmMeta(), {
+            placeholder: 'With whom? When? Add a tag',
+            onEscape: () => openFilmTags(row, false)
+        });
+        const done = makeEl('button', 'lbc-film-tags-done', 'Done');
+        done.type = 'button';
+        done.addEventListener('click', () => openFilmTags(row, false));
+        editor.appendChild(done);
+        row.append(summary, editor);
+        paintFilmTagsRow(row);
+        return row;
+    }
+
+    function paintFilmTagsRow(row) {
+        const tags = tagsOf(row.dataset.slug);
+        const summary = row.querySelector('.lbc-film-tags-summary');
+        summary.replaceChildren(svgIcon(SVG_TAG), makeEl('span', 'lbc-film-tags-text', tags.length ? tags.join(' · ') : 'Tag it in your watchlist…'));
+        summary.title = tags.length ? 'Your tags for this film (only on this browser): click to change them' : 'Your own tags, only on this browser: with whom, when…';
+        row.classList.toggle('has-tags', tags.length > 0);
+    }
+
+    function openFilmTags(row, open) {
+        row.classList.toggle('is-open', open);
+        row.querySelector('.lbc-film-tags-summary').setAttribute('aria-expanded', String(open));
+        if (open) row.querySelector('.lbc-tag-editor').focusInput();
+    }
+
+    /* Your own watchlist page: a tag button on each poster, and the films of a tag */
+
+    function isOwnWatchlistPage() {
+        const ctx = getPickerContext();
+        const me = getLoggedInUsername();
+        return !!ctx && ctx.type === 'watchlist' && !!me && ctx.username.toLowerCase() === me;
+    }
+
+    function injectWatchlistTags() {
+        loadTags().then(() => {
+            if (enabledFeatures.tags === false || !isOwnWatchlistPage()) return;
+            renderTagBar();
+            decorateWatchlistPosters();
+        });
+    }
+
+    function removeWatchlistTags() {
+        tagFilterRun++;
+        tagFilter = null;
+        closeTagPopover();
+        document.getElementById('lbc-tagbar')?.remove();
+        document.getElementById('lbc-tag-results')?.remove();
+        document.querySelectorAll('.lbc-poster-tag-btn, .lbc-poster-tags').forEach(node => node.remove());
+        document.querySelectorAll('.lbc-tag-hidden').forEach(node => node.classList.remove('lbc-tag-hidden'));
+    }
+
+    // Slug and name of a poster of Letterboxd's grid
+    function posterFilm(li) {
+        const lazy = li.querySelector('.react-component[data-item-slug]');
+        if (!lazy) return null;
+        const slug = lazy.getAttribute('data-item-slug');
+        if (!slug) return null;
+        return { slug, ...splitFilmName(lazy.getAttribute('data-item-name') || lazy.getAttribute('data-item-full-display-name') || slug) };
+    }
+
+    function decorateWatchlistPosters(root = document) {
+        root.querySelectorAll('.poster-grid li.griditem, #lbc-tag-results li.griditem').forEach(li => {
+            const film = li.lbcFilm || posterFilm(li);
+            if (!film) return;
+            decoratePoster(li, film);
+        });
+    }
+
+    function decoratePoster(li, film) {
+        li.classList.add('lbc-tag-poster');
+        let button = li.querySelector('.lbc-poster-tag-btn');
+        if (!button) {
+            button = makeEl('button', 'lbc-poster-tag-btn');
+            button.type = 'button';
+            button.appendChild(svgIcon(SVG_TAG));
+            button.addEventListener('click', (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                openTagPopover(button, film);
+            });
+            li.appendChild(button);
+        }
+        const tags = tagsOf(film.slug);
+        const label = tags.length ? `Tags: ${tags.join(', ')} (click to change)` : 'Tag this film';
+        button.title = label;
+        button.setAttribute('aria-label', `${label}: ${film.name}`);
+        button.classList.toggle('has-tags', tags.length > 0);
+        let badge = li.querySelector('.lbc-poster-tags');
+        if (!tags.length) {
+            badge?.remove();
+            return;
+        }
+        if (!badge) {
+            badge = makeEl('span', 'lbc-poster-tags');
+            li.appendChild(badge);
+        }
+        badge.textContent = tags.length > 1 ? `${tags[0]} +${tags.length - 1}` : tags[0];
+        badge.title = tags.join(' · ');
+    }
+
+    let tagPopover = null;
+
+    function openTagPopover(anchor, film) {
+        const same = tagPopover && tagPopover.anchor === anchor;
+        closeTagPopover();
+        if (same) return;
+        const pop = makeEl('div', 'lbc-tag-pop');
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', `Tags for ${film.name}`);
+        pop.appendChild(makeEl('p', 'lbc-tag-pop-title', film.year ? `${film.name} (${film.year})` : film.name));
+        const editor = createTagEditor(film.slug, { name: film.name, year: film.year }, { onEscape: closeTagPopover });
+        pop.appendChild(editor);
+        document.body.appendChild(pop);
+        const rect = anchor.getBoundingClientRect();
+        const left = Math.min(window.scrollX + rect.left, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 12);
+        pop.style.left = `${Math.max(window.scrollX + 12, left)}px`;
+        pop.style.top = `${window.scrollY + rect.bottom + 6}px`;
+        const outside = (ev) => {
+            if (!pop.contains(ev.target) && ev.target !== anchor && !anchor.contains(ev.target)) closeTagPopover();
+        };
+        setTimeout(() => document.addEventListener('mousedown', outside, true), 0);
+        tagPopover = { pop, anchor, outside };
+        editor.focusInput();
+    }
+
+    function closeTagPopover() {
+        if (!tagPopover) return;
+        document.removeEventListener('mousedown', tagPopover.outside, true);
+        tagPopover.pop.remove();
+        tagPopover = null;
+    }
+
+    function renderTagBar() {
+        const grid = document.querySelector('.poster-grid');
+        if (!grid) return;
+        let bar = document.getElementById('lbc-tagbar');
+        if (!bar) {
+            bar = makeEl('div', 'lbc-tagbar');
+            bar.id = 'lbc-tagbar';
+            const results = document.getElementById('lbc-tag-results');
+            (results || grid).before(bar);
+        }
+        const tags = allTags();
+        if (tagFilter && !tags.some(({ tag }) => sameTag(tag, tagFilter))) showTagFilter(null);
+        const items = [makeEl('span', 'lbc-tagbar-label', 'Your tags')];
+        if (!tags.length) {
+            items.push(makeEl('span', 'lbc-tagbar-hint', 'none yet: tag films with the button on each poster, or when you add one to your watchlist. Only this browser knows them.'));
+        } else {
+            const all = makeEl('button', 'lbc-tagbar-chip', 'All');
+            all.type = 'button';
+            all.classList.toggle('is-active', !tagFilter);
+            all.addEventListener('click', () => showTagFilter(null));
+            items.push(all);
+            tags.forEach(({ tag, count }) => {
+                const chip = makeEl('button', 'lbc-tagbar-chip', tag);
+                chip.type = 'button';
+                chip.appendChild(makeEl('span', 'lbc-tagbar-count', String(count)));
+                chip.classList.toggle('is-active', !!tagFilter && sameTag(tag, tagFilter));
+                chip.addEventListener('click', () => showTagFilter(tagFilter && sameTag(tag, tagFilter) ? null : tag));
+                items.push(chip);
+            });
+        }
+        bar.replaceChildren(...items);
+    }
+
+    /**
+     * The films of one tag, from the whole watchlist (read page by page, like the random picker): they
+     * replace Letterboxd's grid and its pages until "All"
+     */
+    async function showTagFilter(tag) {
+        const run = ++tagFilterRun;
+        tagFilter = tag;
+        closeTagPopover();
+        const grid = document.querySelector('.poster-grid');
+        const pagination = document.querySelectorAll('.pagination, .paginate-pages');
+        document.getElementById('lbc-tag-results')?.remove();
+        grid?.classList.toggle('lbc-tag-hidden', !!tag);
+        pagination.forEach(node => node.classList.toggle('lbc-tag-hidden', !!tag));
+        renderTagBar();
+        if (!tag || !grid) return;
+
+        const results = makeEl('div', 'lbc-tag-results');
+        results.id = 'lbc-tag-results';
+        const status = makeEl('p', 'lbc-tag-results-status', 'Reading your watchlist…');
+        const list = makeEl('ul', 'grid -p125 -constrained lbc-tag-grid');
+        results.append(status, list);
+        grid.before(results);
+
+        const me = getLoggedInUsername();
+        let films;
+        try {
+            films = await fetchPosterGrid(`/${me}/watchlist/`, (page, pages) => {
+                if (run === tagFilterRun && pages > 1) status.textContent = `Reading your watchlist… page ${page} of ${pages}`;
+            });
+        } catch (err) {
+            if (run === tagFilterRun) status.textContent = `Your watchlist couldn't be read (${err.message}).`;
+            return;
+        }
+        if (run !== tagFilterRun) return;
+        const inWatchlist = new Set(films.map(film => filmSlugOf(film)));
+        const matching = films.filter(film => tagsOf(filmSlugOf(film)).some(t => sameTag(t, tag)));
+        status.textContent = matching.length
+            ? `${matching.length} film${matching.length === 1 ? '' : 's'} of your watchlist tagged “${tag}”`
+            : `No film of your watchlist is tagged “${tag}” any more.`;
+        list.replaceChildren(...matching.map(tagResultPoster));
+        decorateWatchlistPosters(results);
+
+        // Logging a film takes it out of the watchlist: its tags can go
+        const gone = Object.keys(watchlistTags).filter(slug => !inWatchlist.has(slug) && tagsOf(slug).some(t => sameTag(t, tag)));
+        if (gone.length) results.appendChild(goneTaggedFilms(gone));
+    }
+
+    const filmSlugOf = (film) => film.slug.replace(/^\/film\//, '').replace(/\/$/, '');
+
+    function goneTaggedFilms(slugs) {
+        const note = makeEl('p', 'lbc-tag-gone');
+        note.appendChild(document.createTextNode(`Tagged too, but not in your watchlist any more: `));
+        slugs.forEach((slug, i) => {
+            const entry = watchlistTags[slug] || {};
+            const link = makeEl('a', '', entry.n ? `${entry.n}${entry.y ? ` (${entry.y})` : ''}` : slug);
+            link.href = `/film/${encodeURIComponent(slug)}/`;
+            if (i) note.appendChild(document.createTextNode(', '));
+            note.appendChild(link);
+        });
+        note.appendChild(document.createTextNode('. '));
+        const forget = makeEl('button', 'lbc-tag-forget', slugs.length === 1 ? 'Forget its tags' : 'Forget their tags');
+        forget.type = 'button';
+        forget.addEventListener('click', () => {
+            note.remove();
+            slugs.forEach(slug => saveTags(slug, []));
+        });
+        note.appendChild(forget);
+        return note;
+    }
+
+    function tagResultPoster(film) {
+        const slug = filmSlugOf(film);
+        const li = makeEl('li', 'griditem lbc-tag-result');
+        li.lbcFilm = { slug, name: film.name, year: film.year };
+        const poster = makeEl('div', 'poster film-poster');
+        const img = makeEl('img', 'image');
+        img.width = 125;
+        img.height = 187;
+        img.alt = `Poster for ${film.name}`;
+        img.loading = 'lazy';
+        const title = film.year ? `${film.name} (${film.year})` : film.name;
+        // The CDN path built from the film ID, else Letterboxd's resolver (uploaded posters), else the title
+        let resolved = false;
+        const fallback = async () => {
+            if (!resolved) {
+                resolved = true;
+                const custom = await resolveCustomPosterUrl(film.slug, film.cacheKey);
+                if (custom) {
+                    img.src = custom;
+                    return;
+                }
+            }
+            poster.classList.add('lbc-no-poster');
+        };
+        img.addEventListener('error', fallback);
+        if (film.poster) img.src = film.poster;
+        else fallback();
+        const frame = makeEl('a', 'frame');
+        frame.href = film.slug;
+        frame.title = title;
+        frame.append(makeEl('span', 'frame-title', title), makeEl('span', 'overlay'));
+        poster.append(img, makeEl('span', 'lbc-tag-noposter', title), frame);
+        li.appendChild(poster);
+        return li;
+    }
+
+    /* ==========================================================================
        Update notice: a newer release on GitHub
        Unpacked (Chrome) extensions can't update themselves, so the notice links to the release.
        Closing it hides it for 24 hours (a newer version than the one dismissed shows right away).
@@ -5081,7 +6228,7 @@
        ========================================================================== */
 
     // Every feature is on unless switched off in the popup
-    const DEFAULT_FEATURES = { picker: true, stats: true, follow: true, compat: true, recs: true, imdb: true, trailer: true, updates: true };
+    const DEFAULT_FEATURES = { picker: true, stats: true, follow: true, compat: true, recs: true, imdb: true, trailer: true, friends: true, tags: true, updates: true };
     let enabledFeatures = { ...DEFAULT_FEATURES };
 
     const PAGE_FEATURES = [
@@ -5092,7 +6239,12 @@
         { key: 'recs', matches: isRecsPage, inject: injectRecsButton, remove: removeRecsButton },
         { key: 'imdb', matches: isFilmMainPage, inject: injectImdbRating, remove: removeImdbExtras },
         { key: 'imdb', matches: isSearchResultsPage, inject: injectImdbSearchResults, remove: removeImdbSearchResults },
-        { key: 'trailer', matches: isFilmMainPage, inject: injectTrailerButtons, remove: removeTrailerButtons }
+        { key: 'trailer', matches: isFilmMainPage, inject: injectTrailerButtons, remove: removeTrailerButtons },
+        { key: 'friends', matches: isSignedInHome, inject: injectBestFriendsHome, remove: removeBestFriendsHome },
+        { key: 'friends', matches: isMemberProfile, inject: injectProfileStar, remove: removeProfileStars },
+        { key: 'friends', matches: isFollowPage, inject: injectFollowStars, remove: removeFollowStars },
+        { key: 'tags', matches: isFilmMainPage, inject: injectFilmTags, remove: removeFilmTags },
+        { key: 'tags', matches: isOwnWatchlistPage, inject: injectWatchlistTags, remove: removeWatchlistTags }
     ];
 
     /**

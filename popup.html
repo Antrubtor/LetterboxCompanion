@@ -29,6 +29,12 @@
                 <span>Get it →</span>
             </a>
 
+            <button type="button" id="access-banner" class="access-banner" hidden>
+                <strong id="access-banner-title">IMDb ratings need your OK</strong>
+                <span id="access-banner-text">Your browser hasn't let the extension read IMDb's files.</span>
+                <span class="access-banner-action">Allow →</span>
+            </button>
+
             <nav class="settings-group" aria-label="Pages with Letterboxd Companion features">
                 <div class="settings-title">Go to</div>
                 <div class="page-tiles">
@@ -70,67 +76,115 @@
                 <div class="settings-title">Features</div>
                 <div class="setting-grid">
                     <div class="setting-item">
-                        <span class="setting-label" title="Watchlists &amp; lists">Random picker</span>
+                        <span class="setting-label">Random picker</span>
+                        <button type="button" class="tip-btn" aria-label="About Random picker" data-tip="A dice button on any watchlist or list picks a film at random. On a friend's watchlist, only among the films you both want to see; on a list, only among the ones in your watchlist."></button>
                         <label class="switch">
                             <input type="checkbox" class="feature-toggle" data-feature="picker" checked>
                             <span class="slider"></span>
                         </label>
                     </div>
                     <div class="setting-item">
-                        <span class="setting-label" title="Diary &amp; watched films, watch time">Statistics</span>
+                        <span class="setting-label">Statistics</span>
+                        <button type="button" class="tip-btn" aria-label="About Statistics" data-tip="A Stats button on diaries and Films pages, yours or anyone's: watch time, heatmap, streaks, ratings, On This Day…"></button>
                         <label class="switch">
                             <input type="checkbox" class="feature-toggle" data-feature="stats" checked>
                             <span class="slider"></span>
                         </label>
                     </div>
                     <div class="setting-item">
-                        <span class="setting-label" title="Following / Followers pages">Follow check</span>
+                        <span class="setting-label">Follow check</span>
+                        <button type="button" class="tip-btn" aria-label="About Follow check" data-tip="On Following / Followers pages: who doesn't follow back, and who you don't follow back."></button>
                         <label class="switch">
                             <input type="checkbox" class="feature-toggle" data-feature="follow" checked>
                             <span class="slider"></span>
                         </label>
                     </div>
                     <div class="setting-item">
-                        <span class="setting-label" title="Taste compatibility on other members' profiles">Compatibility</span>
+                        <span class="setting-label">Compatibility</span>
+                        <button type="button" class="tip-btn" aria-label="About Compatibility" data-tip="On another member's profile: how well your tastes match, from the films you both rated."></button>
                         <label class="switch">
                             <input type="checkbox" class="feature-toggle" data-feature="compat" checked>
                             <span class="slider"></span>
                         </label>
                     </div>
                     <div class="setting-item">
-                        <span class="setting-label" title="Recommendations on your own profile">Recommended</span>
+                        <span class="setting-label">Recommended</span>
+                        <button type="button" class="tip-btn" aria-label="About Recommended" data-tip="On your own profile: films picked from your favorites, and why each one is there."></button>
                         <label class="switch">
                             <input type="checkbox" class="feature-toggle" data-feature="recs" checked>
                             <span class="slider"></span>
                         </label>
                     </div>
                     <div class="setting-item">
-                        <span class="setting-label" title="Film pages: IMDb rating, episodes and progress of series. IMDb's public files are kept on this computer; switching this off deletes them">IMDb &amp; episodes</span>
+                        <span class="setting-label">IMDb &amp; episodes</span>
+                        <button type="button" class="tip-btn" aria-label="About IMDb &amp; episodes" data-tip="Film pages: IMDb rating, the episodes of series with your progress, and IMDb's series in Letterboxd's search. IMDb's public files are kept on this computer; switching this off deletes them."></button>
                         <label class="switch">
                             <input type="checkbox" class="feature-toggle" data-feature="imdb" checked>
                             <span class="slider"></span>
                         </label>
                     </div>
                     <div class="setting-item">
-                        <span class="setting-label" title="Film pages: open the trailer on YouTube, or search it when Letterboxd has none">YouTube trailer</span>
+                        <span class="setting-label">YouTube trailer</span>
+                        <button type="button" class="tip-btn" aria-label="About YouTube trailer" data-tip="Film pages: the YouTube logo opens the trailer on YouTube, or searches it when Letterboxd has none."></button>
                         <label class="switch">
                             <input type="checkbox" class="feature-toggle" data-feature="trailer" checked>
                             <span class="slider"></span>
                         </label>
                     </div>
                     <div class="setting-item">
-                        <span class="setting-label" title="A notice when a new release is out on GitHub">Update alerts</span>
+                        <span class="setting-label">Update alerts</span>
+                        <button type="button" class="tip-btn" aria-label="About Update alerts" data-tip="A notice on Letterboxd when a new release of the extension is out on GitHub."></button>
                         <label class="switch">
                             <input type="checkbox" class="feature-toggle" data-feature="updates" checked>
                             <span class="slider"></span>
                         </label>
                     </div>
                     <div class="setting-item">
-                        <span class="setting-label" title="Picker reel">Sound effects</span>
+                        <span class="setting-label">Best friends</span>
+                        <button type="button" class="tip-btn" aria-label="About Best friends" data-tip="Star members on their profile or in followers lists: their latest films show on Letterboxd's home page, with a grid to star the people you follow."></button>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="friends" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item" id="bf-order-row">
+                        <span class="setting-label" id="bf-order-label">Order</span>
+                        <button type="button" class="tip-btn" aria-label="About Order" data-tip="The order of New from best friends, on Letterboxd's home page. Newest: the newest films first, like Letterboxd's New from friends. Mixed: each best friend gets a place in the row before the newest films fill the rest."></button>
+                        <div class="choice" role="radiogroup" aria-labelledby="bf-order-label">
+                            <label><input type="radio" name="bf-order" value="latest" checked><span>Newest</span></label>
+                            <label><input type="radio" name="bf-order" value="mixed"><span>Mixed</span></label>
+                        </div>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label">Watchlist tags</span>
+                        <button type="button" class="tip-btn" aria-label="About Watchlist tags" data-tip="Your own tags on the films of your watchlist (who to see it with, a mood…), to see or pick among them. Kept on this browser only."></button>
+                        <label class="switch">
+                            <input type="checkbox" class="feature-toggle" data-feature="tags" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <span class="setting-label">Sound effects</span>
+                        <button type="button" class="tip-btn" aria-label="About Sound effects" data-tip="The sound of the random picker's reel."></button>
                         <label class="switch">
                             <input type="checkbox" id="toggle-sound" checked>
                             <span class="slider"></span>
                         </label>
+                    </div>
+                    <div class="setting-item setting-wide level-item" id="imdb-level-row">
+                        <div class="level-head">
+                            <span class="setting-label" id="imdb-level-label">IMDb data</span>
+                            <button type="button" class="tip-btn" id="imdb-level-tip" aria-label="About IMDb data" data-tip="What IMDb data to keep on this computer."></button>
+                            <span class="level-note" id="imdb-level-note"></span>
+                        </div>
+                        <select id="imdb-level" class="level-select" aria-labelledby="imdb-level-label" aria-describedby="imdb-level-note">
+                            <option value="ratings">Ratings only · 15 MB</option>
+                            <option value="series">Rated series, no episode titles · 45 MB</option>
+                            <option value="default">Rated series, rated episodes' titles · 54 MB</option>
+                            <option value="allSeries">All series, rated episodes' titles · 72 MB</option>
+                            <option value="full">Rated series, every episode's title · 93 MB</option>
+                            <option value="everything">All series, every episode's title · 129 MB</option>
+                        </select>
                     </div>
                 </div>
             </div>
@@ -143,7 +197,10 @@
                 <span class="data-bar-total" id="data-total"></span>
             </div>
             <p class="data-note">All of it stays on this computer. Deleting it here never touches your Letterboxd account, and your switches are kept.</p>
-            <button type="button" class="data-delete-all" id="data-delete-all">Delete all data</button>
+            <div class="data-actions">
+                <button type="button" class="data-backup" id="data-backup" title="Save your switches, series progress, best friends and tags to a file, or bring them back (another browser, another computer)">Back up / restore…</button>
+                <button type="button" class="data-delete-all" id="data-delete-all">Delete all data</button>
+            </div>
             <div class="data-list" id="data-list">
                 <p class="data-note">Measuring…</p>
             </div>
@@ -158,6 +215,7 @@
             <span id="popup-version"></span>
         </footer>
     </div>
+    <div class="tip" id="tip" role="tooltip" hidden></div>
     <script src="popup.js"></script>
 </body>
 </html>
